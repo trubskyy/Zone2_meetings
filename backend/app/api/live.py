@@ -2,6 +2,7 @@ from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 
 from app.auth.tokens import decode_token
+from app.consent import has_hr_consent
 from app.db import utcnow
 from app.live import LiveHub, LiveParticipant
 from app.models import Attendance, User
@@ -37,6 +38,7 @@ async def live(ws: WebSocket, meeting_id: int, token: str = ""):
         participant = LiveParticipant(
             user_id=user.id, name=user.display_name, profile=profile_for_user(user), share_bpm=user.share_bpm
         )
+        hr_allowed = has_hr_consent(user)
 
     participant = await hub.connect(meeting_id, ws, participant)
     await hub.broadcast(meeting_id)
@@ -44,6 +46,10 @@ async def live(ws: WebSocket, meeting_id: int, token: str = ""):
         while True:
             msg = await ws.receive_json()
             kind = msg.get("type") if isinstance(msg, dict) else None
+            if kind == "hr" and not hr_allowed:
+                # No consent, no processing: the reading is dropped, not recorded.
+                await ws.send_json({"type": "error", "detail": "heart-rate use is off; turn it on in your profile"})
+                continue
             if kind == "hr" and isinstance(msg.get("bpm"), int) and 30 <= msg["bpm"] <= 230:
                 participant.record(bpm=msg["bpm"])
             elif kind == "effort" and msg.get("level") in EFFORT_ZONES:

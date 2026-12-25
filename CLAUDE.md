@@ -15,6 +15,7 @@ uvicorn app.main:create_app --factory --reload   # API on :8000; there is no mod
 pytest                                           # all tests
 pytest tests/test_meetings.py::test_live_room_shares_zone_not_bpm   # single test
 python -m app.bot                                # Telegram bot (polling); needs Z2_TELEGRAM_BOT_TOKEN
+alembic revision --autogenerate -m "..."         # after changing models.py; see docs/deploy.md
 
 # web/ (Node 18+)
 npm install && npm run dev      # :5173, proxies /api (incl. WebSocket) to :8000
@@ -29,11 +30,13 @@ Backend settings are env vars prefixed `Z2_` (see `backend/app/config.py`, `back
 - **Auth:** the Telegram identity is the only identity. `auth/telegram.py` verifies Mini App `initData` (secret = HMAC("WebAppData", token)) and Login Widget payloads (secret = SHA256(token)). Both upsert a `User` by `telegram_id` and return our own JWT. Dev login uses negative `telegram_id`s so it can't collide with real users.
 - **Datetimes:** stored as **naive UTC** (`db.utcnow()`). The `UtcDatetime` type in `schemas.py` converts aware input to naive UTC and serializes with a `Z` suffix. Keep this convention; SQLite drops timezone info.
 - **Live rooms:** `api/live.py` (WebSocket `/api/meetings/{id}/live?token=`) plus `live.py` (`LiveHub`, `LiveParticipant`). Time between readings is credited to the *previous* reading's zone, capped at `MAX_GAP_S`, so clients must re-send readings periodically. `web/src/useLive.ts` does this every 3 s. Aggregates are written to `Attendance` only when a user's last socket disconnects. The hub is in-memory and single-process by design. The socket is accepted before rejecting with 4401/4403 so browsers see the code; `useLive` doesn't retry those.
+- **Consent and safety:** `app/consent.py`. Heart rate is processed only with explicit opt-in (`hr_consent_at` plus `hr_consent_version` matching `HR_CONSENT_VERSION`). Without it the live socket drops `hr` messages and `PATCH /me` refuses the heart-rate fields. Withdrawing erases them and `Attendance.avg_hr`, and keeps Zone 2 minutes. The web app shows `Onboarding` until `safety_check_at` is set; self-check answers stay on the device and only the outcome (`easy_mode`) is sent. Consent and safety copy lives in `web/src/consentText.ts`; bump `HR_CONSENT_VERSION` when its substance changes. New endpoints that touch heart rate must check `has_hr_consent`.
 - **Privacy rule:** others see a participant's *zone*, and BPM / `avg_hr` only if that user set `share_bpm`. This is enforced in `LiveParticipant.public_state()` and `meeting_summary()`. Keep it when adding endpoints. Raw HR samples are never persisted.
 - **Zones:** `zones.py` is pure. It uses Karvonen floors with a Tanaka max-HR estimate, measured `zone2_low/high` override with the ladder kept monotonic, and `EFFORT_ZONES` maps talk-test answers to zones for users without sensors.
 - **Audio:** not hosted inside Telegram. A meeting has a `voice_link` (a Telegram voice-chat invite). Standalone audio (LiveKit) is planned, not built.
 - **Web:** `telegram.ts` wraps the Mini App SDK so every call is safe outside Telegram. `heartRate.ts` uses Web Bluetooth (Heart Rate service 0x180D), which doesn't exist on iOS, so the talk-test UI must always remain a working fallback. Navigation is a `View` union in `App.tsx` with no router. Invite deep links use the payload `m<id>[_<invite_code>]` via `?startapp=` (Telegram) or `?start=` (web).
-- **Schema changes:** tables come from `Base.metadata.create_all`. There are no migrations yet. Introduce Alembic before the first production schema change.
+- **Schema changes:** Postgres is managed only by Alembic (`backend/migrations/`, applied at container start). SQLite (local dev, tests) still uses `create_all`. Every change to `models.py` needs a migration; `tests/test_deploy.py::test_migrations_match_models` fails without one.
+- **Deploy:** one Docker image, one instance (`Dockerfile`, `fly.toml`, [docs/deploy.md](docs/deploy.md)). FastAPI serves the built web app when `Z2_STATIC_DIR` is set, and runs the bot in its lifespan when `Z2_RUN_BOT` is set. Don't scale to two instances: `LiveHub` is in memory and only one process may poll the bot.
 
 ## Repo hygiene
 

@@ -8,6 +8,7 @@ import MeetingForm from './components/MeetingForm'
 import LiveMeeting from './components/LiveMeeting'
 import Summary from './components/Summary'
 import Profile from './components/Profile'
+import Onboarding from './components/Onboarding'
 
 export type View =
   | { name: 'list' }
@@ -27,6 +28,7 @@ export default function App() {
   const [booting, setBooting] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const [view, setView] = useState<View>({ name: 'list' })
+  const [retakeCheck, setRetakeCheck] = useState(false)
 
   const afterLogin = useCallback(async (u: User) => {
     setUser(u)
@@ -60,6 +62,13 @@ export default function App() {
 
   if (booting) return <main className="center muted">Loading…</main>
   if (!user) return <Login onLogin={afterLogin} error={error} />
+  // The safety self-check comes before anything else, including an invite link (the view is kept for after).
+  if (!user.safety_check_at || retakeCheck)
+    return (
+      <main>
+        <Onboarding user={user} onDone={(u) => { setUser(u); setRetakeCheck(false) }} />
+      </main>
+    )
 
   return (
     <main>
@@ -73,9 +82,9 @@ export default function App() {
       </header>
       {error && <p className="error">{error}</p>}
       {view.name === 'list' && <MeetingList go={setView} />}
-      {view.name === 'create' && <MeetingForm go={setView} />}
-      {view.name === 'profile' && <Profile user={user} onSaved={setUser} />}
-      {view.name === 'live' && <LiveMeeting id={view.id} me={user} go={setView} />}
+      {view.name === 'create' && <MeetingForm go={setView} me={user} />}
+      {view.name === 'profile' && <Profile user={user} onSaved={setUser} onRetakeCheck={() => setRetakeCheck(true)} />}
+      {view.name === 'live' && <LiveMeeting id={view.id} me={user} go={setView} onMe={setUser} />}
       {view.name === 'summary' && <Summary id={view.id} me={user} go={setView} />}
     </main>
   )

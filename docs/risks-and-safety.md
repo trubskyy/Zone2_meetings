@@ -3,12 +3,14 @@
 ## Physical safety
 
 - **Outdoor cycling and running:** audio only. The live view must never require looking at the screen. Show a one-time safety notice before the first outdoor session: stay aware of traffic, keep one ear free or use bone-conduction headphones, and follow local laws.
-- **Medical:** this isn't a medical device and gives no medical advice. Onboarding should tell people to see a doctor before starting exercise if they have heart conditions or symptoms. Zones are estimates.
+- **Medical:** this isn't a medical device and gives no medical advice. Zones are estimates.
+- **Safety self-check (built):** six yes/no questions at first sign-in, in our own words after the ACSM 2018 pre-participation logic. Any "yes" sets *easy mode*: walking and the talk test by default, coaching that doesn't push, and advice to check with a doctor before exercising harder than an easy walk. It never blocks a session and never claims to diagnose. Answers stay on the device; only the outcome is stored. It can be retaken from the profile.
+- **Outdoor notice (built):** shown once before the first walk, run or ride (not treadmill).
 - **Heart-rate spikes:** we may *suggest* easing off ("you've been above Zone 2 for 5 min"). We don't diagnose, and we don't promise emergency detection.
 
 ## Privacy and health data
 
-- Heart rate is **special-category health data under GDPR**. Collect it only with explicit opt-in consent, explain why, and let users export and delete it.
+- Heart rate is **special-category health data under GDPR**. Collect it only with explicit opt-in consent, explain why, and let users export and delete it. **Built:** versioned opt-in consent, enforced on the server (live BPM dropped and heart-rate profile fields refused without it), and withdrawal that erases the stored heart-rate numbers. **Not built yet:** data export and account deletion.
 - **Zone, not BPM**, is shared by default (`share_bpm = false`).
 - **Teams:** employers see aggregate data only, never individual heart rate or attendance used for performance purposes. Put this in the Teams contract.
 - Keep raw heart-rate samples only as long as needed. Today we store per-session aggregates only.
