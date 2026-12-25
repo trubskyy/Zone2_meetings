@@ -1,13 +1,9 @@
-# Fly.io config. Setup and secrets: docs/deploy.md.
+# Fly.io config. Deployed by .github/workflows/ci.yml on every push to main; setup in docs/deploy.md.
 # Exactly ONE machine: live rooms are in memory and only one process may poll the bot.
-app = "zone2-club"          # must be globally unique on Fly; change it if taken
+app = "zone2-club"          # the workflow passes --app from the FLY_APP repository variable (default zone2-club)
 primary_region = "lhr"      # London: between US and EU users
 
-[build]
-  [build.args]
-    # Public values baked into the web build. Fill in after creating the bot and Mini App in BotFather.
-    VITE_TELEGRAM_BOT_USERNAME = ""
-    VITE_TELEGRAM_APP_SHORT_NAME = ""
+# Build args (VITE_TELEGRAM_*) and Z2_WEB_APP_URL come from the workflow; secrets are synced from GitHub.
 
 [env]
   PORT = "8080"

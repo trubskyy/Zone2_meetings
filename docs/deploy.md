@@ -2,47 +2,59 @@
 
 One Docker image (`Dockerfile`) holds everything: the built web app, the FastAPI API that serves it on the same origin, and the Telegram bot running inside the API process. On start it runs `alembic upgrade head`, then uvicorn.
 
-**Run exactly one instance.** Live rooms live in process memory (`LiveHub`), and Telegram allows only one process to poll a bot token. Scaling out needs Redis pub/sub and a webhook bot first (see `architecture.md`, "Scaling path").
+**Run exactly one instance.** The workflow deploys with `--ha=false` for this reason. Live rooms live in process memory (`LiveHub`), and Telegram allows only one process to poll a bot token. Scaling out needs Redis pub/sub and a webhook bot first (see `architecture.md`, "Scaling path").
 
-## What you need
+## How it deploys
 
-| Thing | Where | Notes |
+`.github/workflows/ci.yml` runs the backend tests, the migrations against a real Postgres, and the web build on every pull request and push. On a push to `main` it then:
+
+1. creates the Fly app if it doesn't exist (name from the `FLY_APP` repository variable, default `zone2-club`);
+2. copies `DATABASE_URL` and `TELEGRAM_BOT_TOKEN` from GitHub secrets into Fly secrets, and generates `Z2_JWT_SECRET` on Fly the first time (never stored in GitHub; changing it signs everyone out);
+3. runs `flyctl deploy --remote-only --ha=false` (one machine, built on Fly's builder);
+4. checks `https://<app>.fly.dev/api/health`.
+
+If a secret is missing, the deploy job skips with a warning instead of failing.
+
+## One-time setup
+
+| Step | Where | Result |
 |---|---|---|
-| A host for one always-on container | Fly.io (config in `fly.toml`) | Any host that runs a Dockerfile and doesn't sleep works (Railway, Render paid, a VM). Free tiers that sleep break live rooms and the bot. |
-| Managed Postgres | Neon, Supabase, Fly Postgres, Railway | Any `postgres://` or `postgresql://` URL works; the app adds the driver itself. Pick a region close to the app. |
-| A Telegram bot | @BotFather `/newbot` | Gives the token and the bot username. |
+| 1. Create a bot | Telegram, @BotFather, `/newbot` | bot token and username |
+| 2. Create a Postgres database | [Neon](https://neon.tech) (free tier), region AWS London `eu-west-2` | connection string `postgresql://…` |
+| 3. Create a Fly.io account and add a card | [fly.io](https://fly.io) | one `shared-cpu-1x` machine costs a few dollars a month |
+| 4. Create a Fly token | Fly dashboard, Account, Access Tokens, or `fly tokens create org` | the token |
+| 5. Add **secrets** | GitHub repo, Settings, Secrets and variables, Actions, *Secrets* | `FLY_API_TOKEN`, `DATABASE_URL`, `TELEGRAM_BOT_TOKEN` |
+| 6. Add **variables** (public) | same page, *Variables* | `TELEGRAM_BOT_USERNAME` (without @); later `TELEGRAM_APP_SHORT_NAME`; `FLY_APP` only if `zone2-club` is taken |
+| 7. Deploy | merge to `main`, or Actions, CI and deploy, *Run workflow* on `main` | live at `https://<app>.fly.dev` |
 
-## Environment
+## Environment reference
 
-Secrets (set on the host, never in git):
-
-| Variable | Value |
+| Variable | Set by |
 |---|---|
-| `Z2_DATABASE_URL` | the Postgres URL from your provider |
-| `Z2_TELEGRAM_BOT_TOKEN` | from BotFather |
-| `Z2_JWT_SECRET` | a long random string, e.g. `python -c "import secrets; print(secrets.token_urlsafe(48))"` |
-| `Z2_WEB_APP_URL` | the public HTTPS URL, e.g. `https://zone2-club.fly.dev` (the bot's Open button uses it) |
+| `Z2_DATABASE_URL`, `Z2_TELEGRAM_BOT_TOKEN` | the workflow, from GitHub secrets |
+| `Z2_JWT_SECRET` | the workflow, generated once on Fly |
+| `Z2_WEB_APP_URL` | the workflow (`https://<app>.fly.dev`); the bot's Open button uses it |
+| `PORT`, `Z2_RUN_BOT=true`, `Z2_CORS_ORIGINS=[]` | `fly.toml` |
+| `Z2_STATIC_DIR` | the Dockerfile |
+| `VITE_TELEGRAM_BOT_USERNAME`, `VITE_TELEGRAM_APP_SHORT_NAME` | the workflow, from GitHub variables, as build args |
 
-Set by `fly.toml` / the Dockerfile: `PORT`, `Z2_RUN_BOT=true`, `Z2_STATIC_DIR`, `Z2_CORS_ORIGINS=[]`. `Z2_DEV_LOGIN` stays off in production.
+`Z2_DEV_LOGIN` stays off in production. Any `postgres://` or `postgresql://` URL works; the app adds the driver itself.
 
-Build args (public, baked into the web build): `VITE_TELEGRAM_BOT_USERNAME` (without @) and `VITE_TELEGRAM_APP_SHORT_NAME`.
-
-## First deploy on Fly.io
+## Deploying by hand (fallback)
 
 ```bash
 fly auth login
-fly launch --no-deploy --copy-config      # keeps fly.toml; pick a unique app name if asked
-fly secrets set Z2_DATABASE_URL='postgres://…' Z2_TELEGRAM_BOT_TOKEN='…' \
-  Z2_JWT_SECRET="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')" \
-  Z2_WEB_APP_URL='https://<app>.fly.dev'
-fly deploy --ha=false                      # one machine
-curl https://<app>.fly.dev/api/health      # {"ok":true}
+fly apps create zone2-club
+fly secrets set --app zone2-club Z2_DATABASE_URL='postgres://…' Z2_TELEGRAM_BOT_TOKEN='…' \
+  Z2_JWT_SECRET="$(openssl rand -base64 48)"
+fly deploy --app zone2-club --ha=false --env Z2_WEB_APP_URL=https://zone2-club.fly.dev \
+  --build-arg VITE_TELEGRAM_BOT_USERNAME=<bot>
 ```
 
 ## Telegram setup (BotFather)
 
 1. `/setdomain` on the bot: your app's domain, so the Login Widget works on the website.
-2. `/newapp`: create the Mini App with URL `https://<app>.fly.dev`. The short name goes into `VITE_TELEGRAM_APP_SHORT_NAME`. Redeploy after setting the build args.
+2. `/newapp`: create the Mini App with URL `https://<app>.fly.dev`. Put the short name in the `TELEGRAM_APP_SHORT_NAME` repository variable and rerun the workflow.
 3. Optional: `/setcommands` with `start - Open Zone 2 Club` and `sessions - Upcoming sessions`.
 4. Send `/start` to the bot and tap **Open**.
 
