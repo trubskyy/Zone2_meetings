@@ -29,3 +29,14 @@ def login(client):
         return {"Authorization": f"Bearer {token}"}, token, r.json()["user"]
 
     return _login
+
+
+@pytest.fixture
+def consent(client):
+    """consent(headers): opt the user in to heart-rate use."""
+
+    def _consent(headers):
+        r = client.put("/api/me/hr-consent", json={"granted": True}, headers=headers)
+        assert r.status_code == 200 and r.json()["hr_consent"], r.text
+
+    return _consent

@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import BigInteger, ForeignKey, String, UniqueConstraint
+from sqlalchemy import BigInteger, ForeignKey, String, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, utcnow
@@ -36,6 +36,15 @@ class User(Base):
     zone2_low: Mapped[int | None]
     zone2_high: Mapped[int | None]
     share_bpm: Mapped[bool] = mapped_column(default=False)
+
+    # Safety and consent (see app/consent.py and docs/risks-and-safety.md).
+    # The self-check answers never leave the device; only the outcome is stored.
+    safety_check_at: Mapped[datetime | None]
+    easy_mode: Mapped[bool] = mapped_column(default=False, server_default=false())
+    # Explicit opt-in to heart-rate processing (GDPR Art. 9). Null means heart rate is off.
+    hr_consent_at: Mapped[datetime | None]
+    hr_consent_version: Mapped[str | None] = mapped_column(String(16))
+    outdoor_notice_at: Mapped[datetime | None]
 
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 

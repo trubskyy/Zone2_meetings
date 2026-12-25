@@ -62,8 +62,9 @@ def test_private_meeting_needs_invite_code(client, login):
     assert client.post(f"/api/meetings/{m['id']}/join", json={"invite_code": code}, headers=guest).json()["joined"]
 
 
-def test_profile_update_changes_zones(client, login):
+def test_profile_update_changes_zones(client, login, consent):
     h, _, _ = login("Ana")
+    consent(h)
     r = client.patch("/api/me", json={"resting_hr": 50, "max_hr": 190, "share_bpm": True}, headers=h)
     me = r.json()
     assert me["share_bpm"] and me["zones"]["max_hr"] == 190 and not me["zones"]["estimated"]
@@ -71,8 +72,9 @@ def test_profile_update_changes_zones(client, login):
     assert bad.status_code == 422
 
 
-def test_live_room_shares_zone_not_bpm(client, login):
+def test_live_room_shares_zone_not_bpm(client, login, consent):
     host, host_token, host_user = login("Host")
+    consent(host)
     guest, guest_token, _ = login("Guest")
     m = _create(client, host)
     url = f"/api/meetings/{m['id']}/live"

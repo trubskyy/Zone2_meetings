@@ -69,6 +69,10 @@ export const api = {
 
   me: () => request<User>('GET', '/me'),
   updateMe: (patch: Partial<User>) => request<User>('PATCH', '/me', patch),
+  /** Sends only the outcome of the self-check, never the answers. */
+  safetyCheck: (needs_clearance: boolean) => request<User>('POST', '/me/safety-check', { needs_clearance }),
+  setHrConsent: (granted: boolean) => request<User>('PUT', '/me/hr-consent', { granted }),
+  outdoorNoticeSeen: () => request<User>('POST', '/me/outdoor-notice'),
 
   meetings: (mine = false) => request<Meeting[]>('GET', `/meetings${mine ? '?mine=true' : ''}`),
   meeting: (id: number, inviteCode?: string) =>

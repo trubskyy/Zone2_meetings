@@ -1,10 +1,17 @@
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from app.auth.tokens import current_user
-from app.db import get_db
+from app.consent import (
+    HR_PROFILE_FIELDS,
+    grant_hr_consent,
+    has_hr_consent,
+    record_safety_check,
+    withdraw_hr_consent,
+)
+from app.db import get_db, utcnow
 from app.models import User
-from app.schemas import UserOut, UserUpdate
+from app.schemas import HrConsentIn, SafetyCheckIn, UserOut, UserUpdate
 from app.zones import profile_for_user
 
 router = APIRouter(tags=["users"])
@@ -13,7 +20,15 @@ router = APIRouter(tags=["users"])
 def user_out(user: User) -> UserOut:
     out = UserOut.model_validate(user)
     out.zones = profile_for_user(user).as_dict()
+    out.hr_consent = has_hr_consent(user)
     return out
+
+
+def _save(db: Session, user: User) -> UserOut:
+    db.add(user)
+    db.commit()
+    db.refresh(user)
+    return user_out(user)
 
 
 @router.get("/me", response_model=UserOut)
@@ -23,9 +38,31 @@ def get_me(user: User = Depends(current_user)):
 
 @router.patch("/me", response_model=UserOut)
 def update_me(body: UserUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)):
-    for key, value in body.model_dump(exclude_unset=True).items():
+    changes = body.model_dump(exclude_unset=True)
+    adds_hr_data = any(changes.get(f) is not None for f in HR_PROFILE_FIELDS) or changes.get("share_bpm") is True
+    if adds_hr_data and not has_hr_consent(user):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Turn on heart-rate use before saving heart-rate numbers.")
+    for key, value in changes.items():
         setattr(user, key, value)
-    db.add(user)
-    db.commit()
-    db.refresh(user)
-    return user_out(user)
+    return _save(db, user)
+
+
+@router.post("/me/safety-check", response_model=UserOut)
+def safety_check(body: SafetyCheckIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    record_safety_check(user, body.needs_clearance)
+    return _save(db, user)
+
+
+@router.put("/me/hr-consent", response_model=UserOut)
+def hr_consent(body: HrConsentIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+    if body.granted:
+        grant_hr_consent(user)
+    else:
+        withdraw_hr_consent(db, user)
+    return _save(db, user)
+
+
+@router.post("/me/outdoor-notice", response_model=UserOut)
+def outdoor_notice_seen(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    user.outdoor_notice_at = user.outdoor_notice_at or utcnow()
+    return _save(db, user)

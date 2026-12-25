@@ -1,0 +1,87 @@
+"""Safety self-check, heart-rate consent and the outdoor notice (app/consent.py)."""
+
+from app.consent import HR_CONSENT_VERSION
+from app.models import Attendance, User
+from tests.test_meetings import _create
+
+
+def test_new_user_has_not_done_safety_or_consent(client, login):
+    h, _, user = login("Ana")
+    assert user["safety_check_at"] is None and user["easy_mode"] is False
+    assert user["hr_consent"] is False and user["outdoor_notice_at"] is None
+
+
+def test_safety_check_stores_outcome_only(client, login):
+    h, _, _ = login("Ana")
+    me = client.post("/api/me/safety-check", json={"needs_clearance": True}, headers=h).json()
+    assert me["easy_mode"] is True and me["safety_check_at"].endswith("Z")
+    me = client.post("/api/me/safety-check", json={"needs_clearance": False}, headers=h).json()
+    assert me["easy_mode"] is False
+    # Answers are not accepted: only the outcome is part of the API.
+    assert client.post("/api/me/safety-check", json={"answers": [True]}, headers=h).status_code == 422
+
+
+def test_heart_rate_fields_need_consent(client, login, consent):
+    h, _, _ = login("Ana")
+    for body in ({"resting_hr": 50}, {"zone2_low": 120, "zone2_high": 140}, {"share_bpm": True}):
+        assert client.patch("/api/me", json=body, headers=h).status_code == 403
+    # Clearing them, and non-heart-rate fields, are always allowed.
+    assert client.patch("/api/me", json={"resting_hr": None, "share_bpm": False, "birth_year": 1990}, headers=h).status_code == 200
+    consent(h)
+    assert client.patch("/api/me", json={"resting_hr": 50, "share_bpm": True}, headers=h).json()["resting_hr"] == 50
+
+
+def test_live_room_drops_bpm_without_consent(client, login):
+    h, token, _ = login("Ana")
+    m = _create(client, h)
+    with client.websocket_connect(f"/api/meetings/{m['id']}/live?token={token}") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "hr", "bpm": 135})
+        msg = ws.receive_json()
+        assert msg["type"] == "error" and "heart-rate use is off" in msg["detail"]
+        ws.send_json({"type": "effort", "level": "conversational"})
+        assert ws.receive_json()["participants"][0]["zone"] == 2  # the talk test still works
+    att = client.get(f"/api/meetings/{m['id']}/summary", headers=h).json()["attendees"][0]
+    assert att["avg_hr"] is None
+
+
+def test_withdrawing_consent_erases_heart_rate_data(client, login, consent):
+    h, token, user = login("Ana")
+    consent(h)
+    client.patch("/api/me", json={"resting_hr": 50, "max_hr": 190, "zone2_low": 125, "zone2_high": 145, "share_bpm": True}, headers=h)
+    m = _create(client, h)
+    with client.websocket_connect(f"/api/meetings/{m['id']}/live?token={token}") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "hr", "bpm": 135})
+        ws.receive_json()
+    sm = client.app.state.sessionmaker
+    with sm() as db:
+        assert db.query(Attendance).filter_by(user_id=user["id"]).one().avg_hr == 135
+
+    me = client.put("/api/me/hr-consent", json={"granted": False}, headers=h).json()
+    assert me["hr_consent"] is False and me["share_bpm"] is False
+    assert all(me[f] is None for f in ("resting_hr", "max_hr", "zone2_low", "zone2_high"))
+    with sm() as db:
+        att = db.query(Attendance).filter_by(user_id=user["id"]).one()
+        assert att.avg_hr is None and att.samples == 0
+        assert att.tracked_seconds >= 0  # Zone 2 minutes and tracked time are kept
+        u = db.get(User, user["id"])
+        assert u.hr_consent_at is None and u.hr_consent_version is None
+
+
+def test_consent_lapses_when_the_text_version_changes(client, login, consent):
+    h, _, user = login("Ana")
+    consent(h)
+    with client.app.state.sessionmaker() as db:
+        u = db.get(User, user["id"])
+        assert u.hr_consent_version == HR_CONSENT_VERSION
+        u.hr_consent_version = "2000-01-01"
+        db.commit()
+    assert client.get("/api/me", headers=h).json()["hr_consent"] is False
+    assert client.patch("/api/me", json={"resting_hr": 50}, headers=h).status_code == 403
+
+
+def test_outdoor_notice_is_recorded_once(client, login):
+    h, _, _ = login("Ana")
+    first = client.post("/api/me/outdoor-notice", headers=h).json()["outdoor_notice_at"]
+    assert first and client.post("/api/me/outdoor-notice", headers=h).json()["outdoor_notice_at"] == first
