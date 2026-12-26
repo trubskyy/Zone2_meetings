@@ -1,0 +1,54 @@
+# Deploy with: fly deploy --ha=false   (see README, "Deploy")
+app = "zone2-club"
+primary_region = "iad"
+
+[build.args]
+  VITE_TELEGRAM_BOT_USERNAME = "Qplaxf_bot"
+  # Mini App short name registered with BotFather (/newapp).
+  VITE_TELEGRAM_APP_SHORT_NAME = "zone2club"
+
+[env]
+  Z2_WEB_APP_URL = "https://zone2-club.fly.dev"
+  Z2_CORS_ORIGINS = '["https://zone2-club.fly.dev"]'
+
+# Secrets (fly secrets): Z2_DATABASE_URL, Z2_JWT_SECRET, Z2_TELEGRAM_BOT_TOKEN
+
+[deploy]
+  # Creates tables once, before the API and bot start.
+  release_command = "python -c 'from app.config import get_settings; from app.db import make_sessionmaker; make_sessionmaker(get_settings().database_url)'"
+
+# Keep exactly one machine of each: live rooms are held in one process's memory,
+# and Telegram allows only one poller per bot token.
+[processes]
+  app = "uvicorn app.main:create_app --factory --host 0.0.0.0 --port 8000 --no-access-log --log-level warning"
+  bot = "python -m app.bot"
+
+[http_service]
+  processes = ["app"]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = "off"
+  auto_start_machines = true
+  min_machines_running = 1
+
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 400
+    hard_limit = 500
+
+  [[http_service.checks]]
+    method = "GET"
+    path = "/api/health"
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "15s"
+
+[[vm]]
+  processes = ["app"]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+[[vm]]
+  processes = ["bot"]
+  size = "shared-cpu-1x"
+  memory = "256mb"

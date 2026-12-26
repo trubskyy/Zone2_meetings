@@ -1,0 +1,8 @@
+**
+!backend/pyproject.toml
+!backend/app/**
+!web/**
+**/__pycache__
+**/.env*
+web/node_modules
+web/dist

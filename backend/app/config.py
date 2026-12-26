@@ -18,6 +18,8 @@ class Settings(BaseSettings):
     dev_login: bool = False
     web_app_url: str = "http://localhost:5173"
     cors_origins: list[str] = ["http://localhost:5173"]
+    # Directory with the built web app. When set, the API also serves it at / (single-origin production).
+    web_dist: str = ""
 
 
 @lru_cache

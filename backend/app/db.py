@@ -16,13 +16,25 @@ def utcnow() -> datetime:
     return datetime.now(UTC).replace(tzinfo=None)
 
 
+def normalize_url(url: str) -> str:
+    """Hosts such as Neon hand out postgres:// URLs; point them at the psycopg 3 driver we install."""
+    for prefix in ("postgresql://", "postgres://"):
+        if url.startswith(prefix):
+            return "postgresql+psycopg://" + url.removeprefix(prefix)
+    return url
+
+
 def make_sessionmaker(database_url: str) -> sessionmaker[Session]:
+    database_url = normalize_url(database_url)
     kwargs: dict = {}
     if database_url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
         if database_url in ("sqlite://", "sqlite:///:memory:"):
             # In-memory DB must share one connection across threads (tests).
             kwargs["poolclass"] = StaticPool
+    else:
+        # Serverless Postgres drops idle connections; check them before use.
+        kwargs["pool_pre_ping"] = True
     engine = create_engine(database_url, **kwargs)
     # Import models so they register on Base.metadata before create_all.
     from app import models  # noqa: F401

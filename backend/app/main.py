@@ -1,5 +1,6 @@
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.api import auth, live, meetings, users
 from app.config import Settings, get_settings
@@ -32,5 +33,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for module in (auth, users, meetings, live):
         api.include_router(module.router)
     app.include_router(api)
+    if settings.web_dist:
+        # Mounted last so /api routes win.
+        app.mount("/", StaticFiles(directory=settings.web_dist, html=True), name="web")
     return app
 
