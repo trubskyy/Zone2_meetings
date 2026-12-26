@@ -80,6 +80,16 @@ class UserUpdate(BaseModel):
 
 # --- meetings ---
 
+VOICE_LINK_MAX = 512  # Meeting.voice_link column; Postgres enforces it, SQLite doesn't.
+
+
+def _fits_column(url: HttpUrl) -> HttpUrl:
+    # Check the normalized form: that's what we store, and it can be longer than the input.
+    if len(str(url)) > VOICE_LINK_MAX:
+        raise ValueError(f"link must be at most {VOICE_LINK_MAX} characters")
+    return url
+
+
 class MeetingCreate(BaseModel):
     title: str = Field(min_length=1, max_length=140)
     topic: str = Field("", max_length=2000)
@@ -87,7 +97,7 @@ class MeetingCreate(BaseModel):
     duration_min: int = Field(45, ge=10, le=240)
     activity: Activity = Activity.any
     visibility: Visibility = Visibility.public
-    voice_link: HttpUrl | None = None
+    voice_link: Annotated[HttpUrl, AfterValidator(_fits_column)] | None = None
 
 
 class MeetingOut(BaseModel):

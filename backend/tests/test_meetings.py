@@ -1,3 +1,4 @@
+import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -105,3 +106,39 @@ def test_live_room_shares_zone_not_bpm(client, login):
     others_view = client.get(f"/api/meetings/{m['id']}/summary", headers=guest).json()
     host_row = next(a for a in others_view["attendees"] if a["user"]["id"] == host_user["id"])
     assert host_row["avg_hr"] is None  # host hasn't opted in to sharing BPM
+
+
+@pytest.mark.parametrize(
+    "link",
+    [
+        "https://example.com/" + "a" * 600,
+        "https://example.com/" + "é" * 200,  # short as typed, over the limit once percent-encoded
+    ],
+)
+def test_overlong_voice_link_is_rejected(client, login, link):
+    h, _, _ = login("Host")
+    body = {"title": "Ride", "starts_at": _soon(), "voice_link": link}
+    assert client.post("/api/meetings", json=body, headers=h).status_code == 422
+
+
+def test_live_room_db_calls_stay_off_the_event_loop(client, login):
+    h, token, _ = login("Host")
+    m = _create(client, h)
+    real = client.app.state.sessionmaker
+    on_loop = []
+
+    def spy():
+        try:
+            asyncio.get_running_loop()
+            on_loop.append(True)
+        except RuntimeError:
+            on_loop.append(False)
+        return real()
+
+    client.app.state.sessionmaker = spy
+    with client.websocket_connect(f"/api/meetings/{m['id']}/live?token={token}") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "effort", "level": "conversational"})
+        ws.receive_json()
+    client.app.state.sessionmaker = real
+    assert on_loop == [False, False]  # load on connect, persist on disconnect
