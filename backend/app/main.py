@@ -8,6 +8,16 @@ from app.db import make_sessionmaker
 from app.live import LiveHub
 
 
+class WebApp(StaticFiles):
+    """The built web app. Vite hashes names under assets/, so only those are safe to cache for long."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        hashed = path.startswith("assets/")
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if hashed else "no-cache"
+        return response
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     if settings.jwt_secret == "change-me" and not settings.dev_login:
@@ -35,6 +45,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(api)
     if settings.web_dist:
         # Mounted last so /api routes win.
-        app.mount("/", StaticFiles(directory=settings.web_dist, html=True), name="web")
+        app.mount("/", WebApp(directory=settings.web_dist, html=True), name="web")
     return app
 
