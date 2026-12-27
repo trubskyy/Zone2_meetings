@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { inviteLinks } from '../telegram'
-import type { Activity, Meeting, Visibility } from '../types'
+import type { Activity, Meeting, User, Visibility } from '../types'
 import type { View } from '../App'
 import { ACTIVITY_LABEL } from '../zones'
 
@@ -13,12 +13,13 @@ function defaultStart(): string {
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`
 }
 
-export default function MeetingForm({ go }: { go: (v: View) => void }) {
+export default function MeetingForm({ go, me }: { go: (v: View) => void; me: User }) {
   const [title, setTitle] = useState('')
   const [topic, setTopic] = useState('')
   const [start, setStart] = useState(defaultStart)
   const [duration, setDuration] = useState(45)
-  const [activity, setActivity] = useState<Activity>('bike')
+  // Easy mode (a "yes" on the safety self-check) defaults to walking.
+  const [activity, setActivity] = useState<Activity>(me.easy_mode ? 'walk' : 'bike')
   const [visibility, setVisibility] = useState<Visibility>('public')
   const [voiceLink, setVoiceLink] = useState('')
   const [error, setError] = useState<string | null>(null)

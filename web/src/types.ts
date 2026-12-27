@@ -22,6 +22,10 @@ export interface User extends UserPublic {
   zone2_low: number | null
   zone2_high: number | null
   share_bpm: boolean
+  safety_check_at: string | null
+  easy_mode: boolean
+  hr_consent: boolean
+  outdoor_notice_at: string | null
   zones: { resting_hr: number; max_hr: number; estimated: boolean; zones: ZoneBound[] }
 }
 

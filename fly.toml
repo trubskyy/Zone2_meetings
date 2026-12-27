@@ -1,4 +1,4 @@
-# Deploy with: fly deploy --ha=false   (see README, "Deploy")
+# Deploy with: fly deploy --ha=false   (see docs/deploy.md)
 app = "zone2-club"
 primary_region = "iad"
 
@@ -14,8 +14,8 @@ primary_region = "iad"
 # Secrets (fly secrets): Z2_DATABASE_URL, Z2_JWT_SECRET, Z2_TELEGRAM_BOT_TOKEN
 
 [deploy]
-  # Creates tables once, before the API and bot start.
-  release_command = "python -c 'from app.config import get_settings; from app.db import make_sessionmaker; make_sessionmaker(get_settings().database_url)'"
+  # Applies database migrations before the new API and bot start; a failure stops the deploy.
+  release_command = "python -m app.migrate"
 
 # Keep exactly one machine of each: live rooms are held in one process's memory,
 # and Telegram allows only one poller per bot token.

@@ -3,6 +3,7 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 
 from app.auth.tokens import decode_token
+from app.consent import has_hr_consent
 from app.db import utcnow
 from app.live import LiveHub, LiveParticipant
 from app.models import Attendance, User
@@ -36,6 +37,10 @@ async def live(ws: WebSocket, meeting_id: int, token: str = ""):
         while True:
             msg = await ws.receive_json()
             kind = msg.get("type") if isinstance(msg, dict) else None
+            if kind == "hr" and not participant.hr_allowed:
+                # No consent, no processing: the reading is dropped, not recorded.
+                await ws.send_json({"type": "error", "detail": "heart-rate use is off; turn it on in your profile"})
+                continue
             if kind == "hr" and isinstance(msg.get("bpm"), int) and 30 <= msg["bpm"] <= 230:
                 participant.record(bpm=msg["bpm"])
             elif kind == "effort" and msg.get("level") in EFFORT_ZONES:
@@ -65,7 +70,11 @@ def _load_participant(sessionmaker, meeting_id: int, user_id: int | None) -> Liv
         if joined is None:
             return CLOSE_NOT_JOINED
         return LiveParticipant(
-            user_id=user.id, name=user.display_name, profile=profile_for_user(user), share_bpm=user.share_bpm
+            user_id=user.id,
+            name=user.display_name,
+            profile=profile_for_user(user),
+            share_bpm=user.share_bpm,
+            hr_allowed=has_hr_consent(user),
         )
 
 
@@ -79,7 +88,9 @@ def _persist(sessionmaker, meeting_id: int, p: LiveParticipant) -> None:
         )
         if att is None:
             return
-        if p.hr_samples:
+        # Checked again at save time, after taking the lock: consent may have been withdrawn mid-session,
+        # and a late save must not bring back heart-rate data we just erased.
+        if p.hr_samples and has_hr_consent(db.get(User, p.user_id)):
             prev_sum = (att.avg_hr or 0) * att.samples
             att.samples += p.hr_samples
             att.avg_hr = round((prev_sum + p.hr_sum) / att.samples, 1)

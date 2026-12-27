@@ -2,7 +2,7 @@ from collections.abc import Iterator
 from datetime import UTC, datetime
 
 from fastapi import Request
-from sqlalchemy import create_engine
+from sqlalchemy import Engine, create_engine
 from sqlalchemy.orm import DeclarativeBase, Session, sessionmaker
 from sqlalchemy.pool import StaticPool
 
@@ -39,14 +39,20 @@ def engine_kwargs(database_url: str) -> dict:
     return kwargs
 
 
-def make_sessionmaker(database_url: str) -> sessionmaker[Session]:
+def make_engine(database_url: str) -> Engine:
     database_url = normalize_url(database_url)
-    engine = create_engine(database_url, **engine_kwargs(database_url))
+    return create_engine(database_url, **engine_kwargs(database_url))
+
+
+def make_sessionmaker(database_url: str) -> sessionmaker[Session]:
+    engine = make_engine(database_url)
     # Import models so they register on Base.metadata before create_all.
     from app import models  # noqa: F401
 
-    # Phase 1 uses create_all; switch to Alembic migrations before the first production schema change.
-    Base.metadata.create_all(engine)
+    # SQLite (local dev and tests) creates tables directly. Postgres is changed only by Alembic
+    # migrations, applied by app/migrate.py before each deploy.
+    if engine.dialect.name == "sqlite":
+        Base.metadata.create_all(engine)
     return sessionmaker(engine, expire_on_commit=False)
 
 

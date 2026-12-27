@@ -1,0 +1,86 @@
+# Tests on every pull request and push to main; then deploys main to Fly.io once set up (docs/deploy.md).
+name: CI and deploy
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: z2
+          POSTGRES_PASSWORD: z2
+          POSTGRES_DB: z2
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U z2" --health-interval 5s --health-timeout 5s --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Backend tests
+        working-directory: backend
+        run: |
+          pip install -e ".[dev,postgres]"
+          pytest -q
+      - name: Migrations on Postgres (up, down, up, no drift)
+        working-directory: backend
+        env:
+          Z2_DATABASE_URL: postgres://z2:z2@localhost:5432/z2
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
+          alembic check
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - name: Web build
+        working-directory: web
+        run: |
+          npm ci
+          npm run build
+
+  # Off until the FLY_API_TOKEN repository secret exists. App settings live in fly.toml and secrets on Fly.
+  deploy:
+    needs: test
+    if: github.ref == 'refs/heads/main' && github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    concurrency: deploy-production
+    env:
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+    steps:
+      - name: Check setup
+        id: setup
+        run: |
+          if [ -n "$FLY_API_TOKEN" ]; then
+            echo "ready=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "::warning::Not deploying: add the FLY_API_TOKEN repository secret first (see docs/deploy.md)"
+          fi
+      - uses: actions/checkout@v4
+        if: steps.setup.outputs.ready == 'true'
+      - uses: superfly/flyctl-actions/setup-flyctl@dfdfedc86b296f5e5384f755a18bf400409a15d0 # v1.4
+        if: steps.setup.outputs.ready == 'true'
+      - name: Deploy (one machine per process)
+        if: steps.setup.outputs.ready == 'true'
+        run: flyctl deploy --remote-only --ha=false
+      - name: Health check
+        if: steps.setup.outputs.ready == 'true'
+        run: curl -fsS --retry 10 --retry-delay 6 --retry-all-errors https://zone2-club.fly.dev/api/health

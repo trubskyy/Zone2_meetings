@@ -6,8 +6,19 @@ import type { Effort, Meeting, User } from '../types'
 import type { View } from '../App'
 import { useLive } from '../useLive'
 import { EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
+import { NOT_MEDICAL, OUTDOOR_NOTICE } from '../consentText'
 
-export default function LiveMeeting({ id, me, go }: { id: number; me: User; go: (v: View) => void }) {
+// Activities that may happen outdoors; a treadmill never does.
+const MAYBE_OUTDOOR = new Set(['walk', 'run', 'bike', 'any'])
+
+interface Props {
+  id: number
+  me: User
+  go: (v: View) => void
+  onMe: (u: User) => void
+}
+
+export default function LiveMeeting({ id, me, go, onMe }: Props) {
   const [meeting, setMeeting] = useState<Meeting | null>(null)
   const { participants, status, setBpm, setEffort } = useLive(id)
   const [effort, setEffortState] = useState<Effort | null>(null)
@@ -64,7 +75,12 @@ export default function LiveMeeting({ id, me, go }: { id: number; me: User; go: 
     go({ name: 'summary', id })
   }
 
+  const ackOutdoor = () => {
+    api.outdoorNoticeSeen().then(onMe, () => onMe({ ...me, outdoor_notice_at: new Date().toISOString() }))
+  }
+
   if (!meeting) return <p className="muted">Loading…</p>
+  const showOutdoor = !me.outdoor_notice_at && MAYBE_OUTDOOR.has(meeting.activity)
 
   return (
     <section className="stack">
@@ -73,6 +89,19 @@ export default function LiveMeeting({ id, me, go }: { id: number; me: User; go: 
         <span className={`pill ${status === 'live' ? 'live' : ''}`}>{status}</span>
       </div>
       {meeting.topic && <p className="small">{meeting.topic}</p>}
+
+      {showOutdoor && (
+        <div className="notice stack-sm" role="note">
+          <strong>{OUTDOOR_NOTICE[0]}</strong>
+          {OUTDOOR_NOTICE.slice(1).map((line) => <p key={line} className="small">{line}</p>)}
+          <button onClick={ackOutdoor}>Got it</button>
+        </div>
+      )}
+      {me.easy_mode && (
+        <p className="notice small" role="note">
+          Easy mode: keep it to an easy walk and use the talk test. Please check with a doctor before going harder.
+        </p>
+      )}
 
       {meeting.voice_link ? (
         <button className="primary" onClick={() => openLink(meeting.voice_link!)}>
@@ -86,14 +115,26 @@ export default function LiveMeeting({ id, me, go }: { id: number; me: User; go: 
         <div className="big">{self?.zone ? ZONE_LABEL[self.zone] : 'Waiting for a reading'}</div>
         {myBpm !== null && sensor && <div className="muted">{myBpm} bpm</div>}
         <div className="small">
-          {self?.zone ? ZONE_COACHING[self.zone] : 'Connect a heart-rate sensor or tap how talking feels.'}
+          {self?.zone
+            ? me.easy_mode && self.zone === 1
+              ? 'Nice and easy. That’s just right.'
+              : ZONE_COACHING[self.zone]
+            : me.hr_consent && !me.easy_mode
+              ? 'Connect a heart-rate sensor or tap how talking feels.'
+              : 'Tap how talking feels right now.'}
         </div>
         {self?.zone2_pct != null && <div className="muted small">{self.zone2_pct}% of this session in Zone 2</div>}
       </div>
+      <p className="muted small">{NOT_MEDICAL}</p>
 
       <div className="stack-sm">
         <strong className="small">Heart rate</strong>
-        {sensor ? (
+        {!me.hr_consent ? (
+          <p className="muted small">
+            Heart-rate use is off, so we only use the talk test.{' '}
+            <button className="link inline small" onClick={() => go({ name: 'profile' })}>Turn it on in your profile</button>
+          </p>
+        ) : sensor ? (
           <div className="row">
             <span className="small">✅ {sensor.deviceName}</span>
             <button onClick={() => { sensor.disconnect(); setSensor(null); sensorRef.current = null }}>Disconnect</button>

@@ -1,8 +1,12 @@
 import pytest
+from alembic import command
+from alembic.script import ScriptDirectory
 from fastapi.testclient import TestClient
+from sqlalchemy import inspect, text
 
-from app.db import engine_kwargs, normalize_url
+from app.db import engine_kwargs, make_engine, normalize_url
 from app.main import create_app
+from app.migrate import alembic_config, migrate
 
 
 @pytest.mark.parametrize(
@@ -42,3 +46,33 @@ def test_only_hashed_assets_are_cached(settings, tmp_path):
         assert cached.status_code == 304 and cached.headers["cache-control"] == "no-cache"
         assert "immutable" in client.get("/assets/index-abc123.js").headers["cache-control"]
         assert client.get("/assets/gone.js").status_code == 404
+
+
+def test_migrations_match_models(tmp_path):
+    """Migrating from nothing must build exactly the schema in app/models.py; otherwise add a migration."""
+    url = f"sqlite:///{tmp_path / 'm.db'}"
+    migrate(url)
+    migrate(url)  # running it again on the next deploy is a no-op
+    command.check(alembic_config(url))
+    command.downgrade(alembic_config(url), "base")
+
+
+def test_single_migration_head():
+    assert len(ScriptDirectory.from_config(alembic_config("sqlite://")).get_heads()) == 1
+
+
+def test_adopts_a_database_created_before_alembic(tmp_path):
+    """The first production database was built by create_all: revision 0001's tables with no version stamp."""
+    url = f"sqlite:///{tmp_path / 'old.db'}"
+    command.upgrade(alembic_config(url), "0001")
+    engine = make_engine(url)
+    with engine.begin() as db:
+        db.execute(text("DROP TABLE alembic_version"))
+        db.execute(text("INSERT INTO users (display_name, share_bpm, created_at) VALUES ('Ana', 0, '2026-12-26')"))
+
+    migrate(url)
+
+    assert "hr_consent_at" in {c["name"] for c in inspect(engine).get_columns("users")}
+    with engine.connect() as db:
+        assert db.execute(text("SELECT display_name, easy_mode FROM users")).one() == ("Ana", 0)
+    engine.dispose()
