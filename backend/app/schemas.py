@@ -99,7 +99,10 @@ VOICE_LINK_MAX = 512  # Meeting.voice_link column; Postgres enforces it, SQLite 
 
 
 # A public Telegram group: its name, or its t.me address without anything after it.
-_GROUP_NAME = re.compile(r"(?:(?:https?://)?t\.me/|@)?([a-z][a-z0-9_]{3,31})/?", re.IGNORECASE)
+_GROUP_NAME = re.compile(r"(?:(?:https?://)?(?:www\.)?(?:t|telegram)\.me/|@)?([a-z][a-z0-9_]{3,31})/?", re.IGNORECASE)
+
+# A link typed without https://. GROUP_PATTERN in the web app's MeetingForm.tsx accepts the same forms.
+_BARE_LINK = re.compile(r"[^\s./:]+(?:\.[^\s./:]+)+/\S+")
 
 
 def _expand_group_name(value: object) -> object:
@@ -109,7 +112,7 @@ def _expand_group_name(value: object) -> object:
     value = value.strip()
     if name := _GROUP_NAME.fullmatch(value):
         return f"https://t.me/{name[1]}?videochat"
-    return f"https://{value}" if value.lower().startswith("t.me/") else value
+    return f"https://{value}" if _BARE_LINK.fullmatch(value) else value
 
 
 def _fits_column(url: HttpUrl) -> HttpUrl:

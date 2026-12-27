@@ -67,6 +67,8 @@ export const api = {
   loginTelegramWidget: (data: Record<string, unknown>) => authenticate('/auth/telegram-login', data),
   loginDev: (name: string) => authenticate('/auth/dev', { name }),
 
+  config: () => request<{ community_group: boolean }>('GET', '/config'),
+
   me: () => request<User>('GET', '/me'),
   updateMe: (patch: Partial<User>) => request<User>('PATCH', '/me', patch),
   /** Sends only the outcome of the self-check, never the answers. */

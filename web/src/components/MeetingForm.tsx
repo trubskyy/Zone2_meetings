@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { inviteLinks } from '../telegram'
 import type { Activity, Meeting, User, Visibility } from '../types'
@@ -7,8 +7,12 @@ import { ACTIVITY_LABEL } from '../zones'
 
 const VISIBILITY_LABEL: Record<Visibility, string> = { public: 'Anyone', private: 'Invite link only' }
 
-/** A public group name (with or without @), or any link. The server turns a name into a voice chat link. */
-const GROUP_PATTERN = '\\s*(@?[A-Za-z][A-Za-z0-9_]{3,31}|(https?://)?[^\\s.]+\\.[^\\s]+)\\s*'
+/**
+ * A public group name (with or without @), or a link with or without https://.
+ * The server (_expand_group_name in schemas.py) accepts the same forms and turns a name into a voice chat link.
+ */
+const GROUP_PATTERN =
+  '\\s*(@?[A-Za-z][A-Za-z0-9_]{3,31}|https?://[^\\s.\\/:]+(\\.[^\\s.\\/:]+)+\\S*|[^\\s.\\/:]+(\\.[^\\s.\\/:]+)+\\/\\S+)\\s*'
 
 function CopyLink({ label, url }: { label: string; url: string }) {
   const [copied, setCopied] = useState(false)
@@ -51,11 +55,19 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
   const [voiceChat, setVoiceChat] = useState(true)
   const [ownGroup, setOwnGroup] = useState(false)
   const [group, setGroup] = useState('')
+  // Null until we know whether this deployment has a community group.
+  const [hasCommunityGroup, setHasCommunityGroup] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<Meeting | null>(null)
 
+  useEffect(() => {
+    // If we can't tell, ask for a group rather than promise one.
+    api.config().then((c) => setHasCommunityGroup(c.community_group), () => setHasCommunityGroup(false))
+  }, [])
+
   // The community group is open to everyone, so a private session always needs its own chat.
-  const asksForGroup = voiceChat && (ownGroup || visibility === 'private')
+  const offersCommunityGroup = visibility === 'public' && hasCommunityGroup !== false
+  const asksForGroup = voiceChat && (ownGroup || !offersCommunityGroup)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -145,7 +157,7 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
             </span>
           </span>
         </label>
-        {voiceChat && visibility === 'public' && (
+        {voiceChat && offersCommunityGroup && (
           <div className="choices">
             {[false, true].map((own) => (
               <button key={String(own)} type="button" className={ownGroup === own ? 'active' : ''}
@@ -162,14 +174,14 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
               autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="mygroup"
               pattern={GROUP_PATTERN} title="A group name like mygroup, or an invite link" />
             <span className="muted small">
-              {visibility === 'private' && 'The Rozomove group is open to everyone, so a private session needs its own. '}
+              {visibility === 'private' && hasCommunityGroup && 'The Rozomove group is open to everyone, so a private session needs its own. '}
               Type its public name. If it has none, paste its invite link.
             </span>
           </label>
         )}
       </fieldset>
       {error && <p className="error">{error}</p>}
-      <button className="primary" disabled={!title.trim()}>
+      <button className="primary" disabled={!title.trim() || hasCommunityGroup === null}>
         Create session
       </button>
     </form>

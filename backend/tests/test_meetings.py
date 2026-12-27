@@ -162,12 +162,14 @@ GROUP = "https://t.me/+communityInvite"
 )
 def test_voice_chat_defaults_to_the_community_group(client, login, settings, body, expected):
     settings.group_url = GROUP
+    assert client.get("/api/config").json() == {"community_group": True}
     h, _, _ = login("Host")
     assert _create(client, h, **body)["voice_link"] == expected
 
 
 def test_no_voice_chat_when_no_community_group_is_set(client, login, settings):
     settings.group_url = ""
+    assert client.get("/api/config").json() == {"community_group": False}
     h, _, _ = login("Host")
     assert _create(client, h)["voice_link"] is None
 
@@ -178,7 +180,10 @@ def test_no_voice_chat_when_no_community_group_is_set(client, login, settings):
         (" @My_Group1 ", "https://t.me/My_Group1?videochat"),
         ("t.me/mygroup", "https://t.me/mygroup?videochat"),
         ("https://t.me/mygroup/", "https://t.me/mygroup?videochat"),
+        ("telegram.me/mygroup", "https://t.me/mygroup?videochat"),
+        ("www.t.me/mygroup", "https://t.me/mygroup?videochat"),
         ("t.me/+AbC-123", "https://t.me/+AbC-123"),
+        ("meet.example.com/room", "https://meet.example.com/room"),
         ("https://t.me/mygroup?videochat=hash", "https://t.me/mygroup?videochat=hash"),
         ("https://meet.example.com/room", "https://meet.example.com/room"),
     ],
@@ -188,7 +193,7 @@ def test_group_names_become_voice_chat_links(client, login, typed, stored):
     assert _create(client, h, voice_link=typed)["voice_link"] == stored
 
 
-@pytest.mark.parametrize("typed", ["", "abc", "my riding group", "javascript:alert(1)"])
+@pytest.mark.parametrize("typed", ["", "abc", "my riding group", "javascript:alert(1)", "example.com"])
 def test_an_unusable_group_name_is_rejected(client, login, typed):
     h, _, _ = login("Host")
     r = client.post("/api/meetings", json={"title": "Ride", "starts_at": _soon(), "voice_link": typed}, headers=h)
