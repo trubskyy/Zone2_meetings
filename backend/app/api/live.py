@@ -3,10 +3,11 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 
 from app.auth.tokens import decode_token
+from app.consent import consented_profile, has_hr_consent, shares_hr
 from app.db import utcnow
 from app.live import LiveHub, LiveParticipant
 from app.models import Attendance, User
-from app.zones import EFFORT_ZONES, profile_for_user
+from app.zones import EFFORT_ZONES
 
 router = APIRouter(tags=["live"])
 
@@ -31,11 +32,19 @@ async def live(ws: WebSocket, meeting_id: int, token: str = ""):
         return
 
     participant = await hub.connect(meeting_id, ws, found)
-    await hub.broadcast(meeting_id)
     try:
+        # Consent may have been withdrawn between loading the participant and registering it with the hub.
+        # Any later withdrawal goes through the hub, so one more look closes the gap.
+        if participant.hr_allowed and not await run_in_threadpool(_consents, sessionmaker, participant.user_id):
+            participant.withdraw_hr()
+        await hub.broadcast(meeting_id)
         while True:
             msg = await ws.receive_json()
             kind = msg.get("type") if isinstance(msg, dict) else None
+            if kind == "hr" and not participant.hr_allowed:
+                # No consent, no processing: the reading is dropped, not recorded.
+                await ws.send_json({"type": "error", "detail": "heart-rate use is off; turn it on in your profile"})
+                continue
             if kind == "hr" and isinstance(msg.get("bpm"), int) and 30 <= msg["bpm"] <= 230:
                 participant.record(bpm=msg["bpm"])
             elif kind == "effort" and msg.get("level") in EFFORT_ZONES:
@@ -65,8 +74,17 @@ def _load_participant(sessionmaker, meeting_id: int, user_id: int | None) -> Liv
         if joined is None:
             return CLOSE_NOT_JOINED
         return LiveParticipant(
-            user_id=user.id, name=user.display_name, profile=profile_for_user(user), share_bpm=user.share_bpm
+            user_id=user.id,
+            name=user.display_name,
+            profile=consented_profile(user),
+            share_bpm=shares_hr(user),
+            hr_allowed=has_hr_consent(user),
         )
+
+
+def _consents(sessionmaker, user_id: int) -> bool:
+    with sessionmaker() as db:
+        return has_hr_consent(db.get(User, user_id))
 
 
 def _persist(sessionmaker, meeting_id: int, p: LiveParticipant) -> None:
@@ -79,7 +97,9 @@ def _persist(sessionmaker, meeting_id: int, p: LiveParticipant) -> None:
         )
         if att is None:
             return
-        if p.hr_samples:
+        # Checked again at save time, after taking the lock: consent may have been withdrawn mid-session,
+        # and a late save must not bring back heart-rate data we just erased.
+        if p.hr_samples and has_hr_consent(db.get(User, p.user_id)):
             prev_sum = (att.avg_hr or 0) * att.samples
             att.samples += p.hr_samples
             att.avg_hr = round((prev_sum + p.hr_sum) / att.samples, 1)

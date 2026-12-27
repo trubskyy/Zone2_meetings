@@ -15,6 +15,8 @@ WORKDIR /srv
 COPY backend/pyproject.toml ./
 COPY backend/app ./app
 RUN pip install --no-cache-dir ".[postgres]"
+COPY backend/alembic.ini ./
+COPY backend/migrations ./migrations
 COPY --from=web /web/dist ./web
 ENV Z2_WEB_DIST=/srv/web
 RUN useradd --system app

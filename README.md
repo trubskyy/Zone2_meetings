@@ -12,6 +12,7 @@
 | [docs/roadmap.md](docs/roadmap.md) | Phases with exit tests, current checklist |
 | [docs/architecture.md](docs/architecture.md) | Technical decisions, data model, live protocol |
 | [docs/risks-and-safety.md](docs/risks-and-safety.md) | Safety, health-data privacy, risks |
+| [docs/deploy.md](docs/deploy.md) | Deploying: Fly.io, Neon, migrations, CI, BotFather |
 
 Market, business model, positioning, community playbook, content and sales live in the private company repo [`zone2-company`](https://github.com/trubskyy/zone2-company).
 
@@ -60,7 +61,7 @@ fly deploy --ha=false     # one machine per process; live rooms and bot polling 
 fly logs
 ```
 
-Secrets are set with `fly secrets set`: `Z2_DATABASE_URL` (Neon's direct connection string), `Z2_JWT_SECRET` and `Z2_TELEGRAM_BOT_TOKEN`. Leave `Z2_DEV_LOGIN` unset. Don't run the bot locally with the production token: Telegram allows one poller per token.
+Secrets, migrations, deploying from GitHub and Telegram setup are in [docs/deploy.md](docs/deploy.md).
 
 ## Repo layout
 

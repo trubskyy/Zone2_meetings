@@ -60,6 +60,20 @@ class UserOut(UserPublic):
     zone2_high: int | None = None
     share_bpm: bool = False
     zones: dict | None = None
+    safety_check_at: UtcDatetime | None = None
+    easy_mode: bool = False
+    hr_consent: bool = False
+    hr_consent_lapsed: bool = False  # opted in to an older text; ask again
+    outdoor_notice_at: UtcDatetime | None = None
+
+
+class SafetyCheckIn(BaseModel):
+    # The outcome only: true if any self-check answer was "yes". The answers themselves are not sent.
+    needs_clearance: bool
+
+
+class HrConsentIn(BaseModel):
+    granted: bool
 
 
 class UserUpdate(BaseModel):

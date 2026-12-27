@@ -22,6 +22,7 @@ class LiveParticipant:
     name: str
     profile: ZoneProfile
     share_bpm: bool
+    hr_allowed: bool = False  # heart-rate consent; see app/consent.py
     sockets: set[WebSocket] = field(default_factory=set)
     zone: int | None = None
     bpm: int | None = None
@@ -50,6 +51,14 @@ class LiveParticipant:
             self.bpm, self.source = None, "effort"
             self.zone = EFFORT_ZONES[effort]
 
+    def withdraw_hr(self) -> None:
+        """Consent withdrawn mid-session: forget heart-rate data and accept no more. Zone minutes stay."""
+        self.hr_allowed = self.share_bpm = False
+        self.bpm = None
+        self.hr_sum, self.hr_samples = 0.0, 0
+        if self.source == "hr":
+            self.zone = self.source = None
+
     def public_state(self) -> dict:
         return {
             "user_id": self.user_id,
@@ -72,6 +81,7 @@ class LiveHub:
             existing = room.get(participant.user_id)
             if existing is None:
                 room[participant.user_id] = existing = participant
+            existing.hr_allowed = participant.hr_allowed  # may have changed since their first socket
             existing.sockets.add(ws)
             return existing
 
@@ -89,6 +99,13 @@ class LiveHub:
             if not room:
                 self.rooms.pop(meeting_id, None)
             return p
+
+    async def withdraw_hr(self, user_id: int) -> None:
+        """Clear a user's heart rate from every live room, and from the other participants' screens."""
+        for meeting_id, room in list(self.rooms.items()):
+            if user_id in room:
+                room[user_id].withdraw_hr()
+                await self.broadcast(meeting_id)
 
     def state(self, meeting_id: int) -> dict:
         room = self.rooms.get(meeting_id, {})

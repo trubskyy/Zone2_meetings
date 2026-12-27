@@ -1,6 +1,8 @@
 **
 !backend/pyproject.toml
 !backend/app/**
+!backend/alembic.ini
+!backend/migrations/**
 !web/**
 **/__pycache__
 **/.env*
