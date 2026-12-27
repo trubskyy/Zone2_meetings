@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { inTelegram, telegramBotUsername } from '../telegram'
 import type { User } from '../types'
+import ZoneBars from './ZoneBars'
 
 const DEV_LOGIN = import.meta.env.VITE_DEV_LOGIN === 'true'
 
@@ -46,9 +47,11 @@ export default function Login({ onLogin, error }: { onLogin: (u: User) => void; 
   }
 
   return (
-    <main className="center stack">
-      <h1>Rozomove</h1>
-      <p className="muted">A community of Zone 2 movers. Talk while you move, at a conversational pace.</p>
+    <main className="center stack welcome">
+      <ZoneBars />
+      <p className="brand">Rozomove</p>
+      <h1>Talk while you move.</h1>
+      <p className="lead">A community of Zone 2 movers. Take your calls on a bike, a walking pad or a walk, at a pace where you can still talk.</p>
       {(error || failure) && <p className="error">{error || failure}</p>}
       {bot ? <div ref={widget} /> : !DEV_LOGIN && <p className="muted">Open this app from Telegram to sign in.</p>}
       {DEV_LOGIN && (

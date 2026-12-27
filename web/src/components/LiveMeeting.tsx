@@ -5,11 +5,15 @@ import { haptic, openLink } from '../telegram'
 import type { Effort, Meeting, User } from '../types'
 import type { View } from '../App'
 import { useLive } from '../useLive'
-import { EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
+import { ACTIVITY_LABEL, EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
+import Avatar from './Avatar'
+import ZoneBars from './ZoneBars'
 import { NOT_MEDICAL, OUTDOOR_NOTICE } from '../consentText'
 
 // Activities that may happen outdoors; a treadmill never does.
 const MAYBE_OUTDOOR = new Set(['walk', 'run', 'bike', 'any'])
+
+const STATUS_LABEL = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting', closed: 'Disconnected' }
 
 interface Props {
   id: number
@@ -82,13 +86,25 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
   if (!meeting) return <p className="muted">Loading…</p>
   const showOutdoor = !me.outdoor_notice_at && MAYBE_OUTDOOR.has(meeting.activity)
 
+  const zone = self?.zone ?? null
+  const say = zone
+    ? me.easy_mode && zone === 1
+      ? 'Nice and easy. That’s just right.'
+      : ZONE_COACHING[zone]
+    : me.hr_consent && !me.easy_mode
+      ? 'Connect a heart-rate sensor or tap how talking feels.'
+      : 'Tap how talking feels right now.'
+
   return (
     <section className="stack">
-      <div className="row">
+      <div className="stack-sm">
+        <div className="row">
+          <span className="kicker">{ACTIVITY_LABEL[meeting.activity]}</span>
+          <span className={`pill ${status === 'live' ? 'live' : ''}`}>{STATUS_LABEL[status]}</span>
+        </div>
         <h2>{meeting.title}</h2>
-        <span className={`pill ${status === 'live' ? 'live' : ''}`}>{status}</span>
+        {meeting.topic && <p className="muted">{meeting.topic}</p>}
       </div>
-      {meeting.topic && <p className="small">{meeting.topic}</p>}
 
       {showOutdoor && (
         <div className="notice stack-sm" role="note">
@@ -103,32 +119,62 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
         </p>
       )}
 
+      <div className={`zone-panel zone-${zone ?? 0}`}>
+        <div className="row" style={{ alignItems: 'flex-start' }}>
+          <div className="stack-sm grow">
+            <div className="big">{zone ? ZONE_LABEL[zone] : 'How’s your pace?'}</div>
+            {myBpm !== null && sensor && <div className="say">{myBpm} bpm</div>}
+          </div>
+          <ZoneBars zone={zone} />
+        </div>
+        <p className="say" aria-live="polite">{say}</p>
+        {self?.zone2_pct != null && (
+          <div className="stack-sm">
+            <div className="meter"><i style={{ width: `${self.zone2_pct}%` }} /></div>
+            <span className="small">{self.zone2_pct}% of this session in Zone 2</span>
+          </div>
+        )}
+      </div>
+
+      <div className="stack-sm">
+        <h3>How does talking feel right now?</h3>
+        <div className="grid2">
+          {EFFORTS.map((e, i) => (
+            <button key={e.level} className={`effort zone-${i + 1} ${effort === e.level ? 'active' : ''}`}
+              aria-pressed={effort === e.level} onClick={() => pickEffort(e.level)}>
+              <span className="name">{e.label}</span>
+              <span className="hint">{e.hint}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
       {meeting.voice_link ? (
-        <button className="primary" onClick={() => openLink(meeting.voice_link!)}>
-          🎧 Open voice chat
-        </button>
+        <button className="primary" onClick={() => openLink(meeting.voice_link!)}>Open voice chat</button>
       ) : (
         <p className="muted small">The host hasn't added a voice chat link yet.</p>
       )}
 
-      <div className={`card me zone-${self?.zone ?? 0}`}>
-        <div className="big">{self?.zone ? ZONE_LABEL[self.zone] : 'Waiting for a reading'}</div>
-        {myBpm !== null && sensor && <div className="muted">{myBpm} bpm</div>}
-        <div className="small">
-          {self?.zone
-            ? me.easy_mode && self.zone === 1
-              ? 'Nice and easy. That’s just right.'
-              : ZONE_COACHING[self.zone]
-            : me.hr_consent && !me.easy_mode
-              ? 'Connect a heart-rate sensor or tap how talking feels.'
-              : 'Tap how talking feels right now.'}
-        </div>
-        {self?.zone2_pct != null && <div className="muted small">{self.zone2_pct}% of this session in Zone 2</div>}
+      <div className="stack-sm">
+        <h3>{others.length ? `Moving with you (${others.length})` : 'Moving with you'}</h3>
+        {others.length === 0 ? (
+          <p className="muted small">No one else is here yet.</p>
+        ) : (
+          <ul className="card people">
+            {others.map((p) => (
+              <li key={p.user_id}>
+                <Avatar name={p.name} />
+                <span className="name">{p.name}</span>
+                {p.bpm !== null && <span className="muted small">{p.bpm} bpm</span>}
+                <span className={`zone-pill zone-${p.zone ?? 0}`}>{p.zone ? ZONE_LABEL[p.zone] : 'No reading'}</span>
+              </li>
+            ))}
+          </ul>
+        )}
       </div>
-      <p className="muted small">{NOT_MEDICAL}</p>
 
       <div className="stack-sm">
-        <strong className="small">Heart rate</strong>
+        <h3>Heart rate</h3>
         {!me.hr_consent ? (
           <p className="muted small">
             Heart-rate use is off, so we only use the talk test.{' '}
@@ -136,47 +182,21 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
           </p>
         ) : sensor ? (
           <div className="row">
-            <span className="small">✅ {sensor.deviceName}</span>
+            <span className="small">Connected: {sensor.deviceName}</span>
             <button onClick={() => { sensor.disconnect(); setSensor(null); sensorRef.current = null }}>Disconnect</button>
           </div>
         ) : heartRateSupported() ? (
           <button onClick={() => void connectSensor()}>Connect Bluetooth heart-rate sensor</button>
         ) : (
           <p className="muted small">
-            Bluetooth sensors aren't available in this browser (for example on iPhone). Use the talk test below.
+            Bluetooth sensors aren't available in this browser (for example on iPhone). Use the talk test instead.
           </p>
         )}
         {sensorError && <p className="error small">{sensorError}</p>}
       </div>
 
-      <div className="stack-sm">
-        <strong className="small">Talk test: how does talking feel right now?</strong>
-        <div className="grid2">
-          {EFFORTS.map((e) => (
-            <button key={e.level} className={effort === e.level ? 'active' : ''} onClick={() => pickEffort(e.level)}>
-              {e.label}
-              <span className="muted small block">{e.hint}</span>
-            </button>
-          ))}
-        </div>
-      </div>
-
-      <div className="stack-sm">
-        <strong className="small">Riding with you ({others.length})</strong>
-        <div className="grid2">
-          {others.map((p) => (
-            <div key={p.user_id} className={`card tile zone-${p.zone ?? 0}`}>
-              <div>{p.name}</div>
-              <div className="small">
-                {p.zone ? ZONE_LABEL[p.zone] : '—'}
-                {p.bpm !== null && ` · ${p.bpm} bpm`}
-              </div>
-            </div>
-          ))}
-        </div>
-      </div>
-
       <button onClick={leave}>Finish session</button>
+      <p className="muted small">{NOT_MEDICAL}</p>
     </section>
   )
 }

@@ -6,6 +6,9 @@ interface TelegramWebApp {
   initData: string
   initDataUnsafe: { start_param?: string }
   colorScheme: 'light' | 'dark'
+  onEvent(event: 'themeChanged', cb: () => void): void
+  setHeaderColor(color: string): void
+  setBackgroundColor(color: string): void
   ready(): void
   expand(): void
   openLink(url: string): void
@@ -32,6 +35,20 @@ export function initTelegram(): void {
   if (!inTelegram() || !tg) return
   tg.ready()
   tg.expand()
+  applyTheme(tg)
+  tg.onEvent('themeChanged', () => applyTheme(tg))
+}
+
+/** Our colours, in Telegram's light or dark mode, including the bars Telegram draws around the app. */
+function applyTheme(tg: TelegramWebApp): void {
+  document.documentElement.dataset.theme = tg.colorScheme
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+  try {
+    tg.setHeaderColor(bg)
+    tg.setBackgroundColor(bg)
+  } catch {
+    /* older Telegram versions only accept theme keys */
+  }
 }
 
 /** Deep-link payload: t.me/<bot>/<app>?startapp=... in Telegram, or ?start=... on the web. */

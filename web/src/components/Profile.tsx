@@ -68,16 +68,14 @@ export default function Profile({ user, onSaved, onRetakeCheck }: Props) {
   return (
     <form className="stack" onSubmit={save}>
       <h2>Your zones</h2>
-      <table className="zones">
-        <tbody>
-          {user.zones.zones.map((z) => (
-            <tr key={z.zone} className={`zone-${z.zone}`}>
-              <td>{ZONE_LABEL[z.zone]}</td>
-              <td>{z.low}–{z.high} bpm</td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+      <ol className="ladder">
+        {user.zones.zones.map((z) => (
+          <li key={z.zone} className={`zone-${z.zone}`}>
+            <span>{ZONE_LABEL[z.zone]}</span>
+            <span>{z.low}–{z.high} bpm</span>
+          </li>
+        ))}
+      </ol>
       <p className="muted small">
         These are estimates.
         {user.zones.estimated && !user.birth_year && ' Add your birth year to make them more personal.'}
@@ -127,7 +125,7 @@ export default function Profile({ user, onSaved, onRetakeCheck }: Props) {
             </p>
             <div className="row">
               <button type="button" onClick={() => setConfirmOff(false)}>Keep it on</button>
-              <button type="button" onClick={() => setConsent(false)}>Turn off and delete</button>
+              <button type="button" className="danger" onClick={() => setConsent(false)}>Turn off and delete</button>
             </div>
           </div>
         ) : (

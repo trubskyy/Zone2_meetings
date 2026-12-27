@@ -15,6 +15,13 @@ import type { User } from '../types'
 
 type Step = 'intro' | 'check' | 'result' | 'heart-rate'
 
+const STEPS: Step[] = ['intro', 'check', 'result', 'heart-rate']
+
+function Progress({ step }: { step: Step }) {
+  const at = STEPS.indexOf(step)
+  return <div className="steps" aria-hidden="true">{STEPS.map((s, i) => <i key={s} className={i <= at ? 'done' : ''} />)}</div>
+}
+
 /** One-time safety self-check plus the heart-rate consent choice. Shown until the self-check is done. */
 export default function Onboarding({ user, onDone }: { user: User; onDone: (u: User) => void }) {
   const [step, setStep] = useState<Step>(user.safety_check_at && user.hr_consent_lapsed ? 'heart-rate' : 'intro')
@@ -47,6 +54,7 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
   if (step === 'intro')
     return (
       <section className="stack">
+        <Progress step={step} />
         <h2>Before your first session</h2>
         <p>Six quick yes-or-no questions, so we can set you up safely. It takes under a minute.</p>
         <p className="muted small">{NOT_MEDICAL}</p>
@@ -57,11 +65,12 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
   if (step === 'check')
     return (
       <section className="stack">
+        <Progress step={step} />
         <h2>Safety self-check</h2>
         {SAFETY_QUESTIONS.map((q, i) => (
-          <fieldset key={q} className="question">
+          <fieldset key={q} className="card question">
             <legend>{q}</legend>
-            <div className="tabs">
+            <div className="grid2">
               {[true, false].map((v) => (
                 <button key={String(v)} type="button" className={answers[i] === v ? 'active' : ''}
                   aria-pressed={answers[i] === v}
@@ -83,6 +92,7 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
   if (step === 'result')
     return (
       <section className="stack">
+        <Progress step={step} />
         <h2>{saved.easy_mode ? 'Check with a doctor first' : 'You’re good to go'}</h2>
         {(saved.easy_mode ? CLEARANCE_ADVICE : START_EASY).map((line) => <p key={line}>{line}</p>)}
         {/* Someone retaking the check who already chose heart-rate use isn't asked again. */}
@@ -94,6 +104,7 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
 
   return (
     <section className="stack">
+      <Progress step={step} />
       <h2>{HR_CONSENT_TITLE}</h2>
       {user.hr_consent_lapsed && <p>{HR_CONSENT_CHANGED}</p>}
       <ul className="points">

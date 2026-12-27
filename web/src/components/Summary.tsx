@@ -23,16 +23,26 @@ export default function Summary({ id, me, go }: { id: number; me: User; go: (v: 
 
   return (
     <section className="stack">
-      <h2>Nice work 👏</h2>
-      <p className="muted">{summary.meeting.title}</p>
+      <div className="stack-sm">
+        <span className="kicker">{summary.meeting.title}</span>
+        <h2>Nice work</h2>
+      </div>
       {mine && (
-        <div className="card zone-2 stack-sm">
-          <div className="big">{mins(mine.zone2_seconds)} min in Zone 2</div>
-          {pct !== null && <div className="small">{pct}% of your tracked time</div>}
+        <div className="result stack">
+          <div>
+            <div className="big">{mins(mine.zone2_seconds)}</div>
+            <strong>{mins(mine.zone2_seconds) === 1 ? 'minute' : 'minutes'} in Zone 2</strong>
+          </div>
+          {pct !== null && (
+            <div className="stack-sm">
+              <div className="meter"><i style={{ width: `${pct}%` }} /></div>
+              <span className="small">{pct}% of your tracked time</span>
+            </div>
+          )}
           {mine.avg_hr !== null && <div className="small">Average heart rate: {Math.round(mine.avg_hr)} bpm</div>}
         </div>
       )}
-      <p className="small">
+      <p className="card">
         Together, {summary.attendees.length} {summary.attendees.length === 1 ? 'person' : 'people'} logged{' '}
         <strong>{Math.round(summary.total_zone2_minutes)} Zone 2 minutes</strong>.
       </p>

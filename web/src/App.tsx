@@ -9,6 +9,8 @@ import LiveMeeting from './components/LiveMeeting'
 import Summary from './components/Summary'
 import Profile from './components/Profile'
 import Onboarding from './components/Onboarding'
+import Avatar from './components/Avatar'
+import ZoneBars from './components/ZoneBars'
 
 export type View =
   | { name: 'list' }
@@ -60,7 +62,7 @@ export default function App() {
 
   useEffect(() => setBackButton(view.name === 'list' ? null : () => setView({ name: 'list' })), [view])
 
-  if (booting) return <main className="center muted">Loading…</main>
+  if (booting) return <main className="center muted" style={{ textAlign: 'center' }}>Loading…</main>
   if (!user) return <Login onLogin={afterLogin} error={error} />
   // Also asks for heart-rate consent again when its text has changed.
   // The safety self-check comes before anything else, including an invite link (the view is kept for after).
@@ -75,10 +77,11 @@ export default function App() {
     <main>
       <header className="topbar">
         <button className="link brand" onClick={() => setView({ name: 'list' })}>
-          Rozomove
+          <ZoneBars /> Rozomove
         </button>
-        <button className="link" onClick={() => setView({ name: 'profile' })}>
-          {user.display_name}
+        <button className="link me-link" onClick={() => setView({ name: 'profile' })}>
+          <span>{user.display_name}</span>
+          <Avatar name={user.display_name} />
         </button>
       </header>
       {error && <p className="error">{error}</p>}
