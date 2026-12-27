@@ -1,5 +1,13 @@
 # Vision
 
+## Name (2026-12-26)
+
+The brand's working name is **Rozomove: a community of Zone 2 movers**. It comes from Ukrainian *rozmova* ("conversation") and *razom* ("together"), plus "move". It isn't trademark-cleared yet, so the code, bot and Fly app keep their current names until it is. See `brain/positioning.md` and `brain/decisions.md` in the company repo. "Zone 2 Meeting" and "Zone 2 Club" below are the earlier names.
+
+## Why now (2026-12-26)
+
+As AI writes more of what people read, watch and answer, we think live time with other real people will matter more. The product is a scheduled hour where real people move together and talk; AI stays behind the scenes. This strengthens the principle "community over features" below.
+
 ## One line
 
 **Talk while you move.** Zone 2 Meeting is a place to take meetings, in public sessions or private ones, while riding, walking or running at Zone 2 intensity. It runs inside Telegram and as a standalone app.
