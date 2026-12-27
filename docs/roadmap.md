@@ -20,7 +20,7 @@ Run **Zone 2 Club** by hand. See the community playbook in the company repo ([`c
 - [x] Live zone room over WebSocket (heart rate or self-reported effort)
 - [x] Web app: meeting list, create, live view, profile, Web Bluetooth heart rate
 - [x] Bot: `/start` opens the Mini App, `/sessions` lists upcoming sessions
-- [ ] Deploy (one small VM or a PaaS such as Fly.io or Railway, with managed Postgres)
+- [x] Deploy: Fly.io with Neon Postgres, https://zone2-club.fly.dev
 - [ ] Register the bot and Mini App with BotFather; set the domain for the Login Widget
 - [ ] Bot reminders 15 min before a session you joined
 - [ ] Streaks and a weekly "Zone 2 minutes" recap message

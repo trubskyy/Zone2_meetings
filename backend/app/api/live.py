@@ -1,4 +1,5 @@
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
+from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 
 from app.auth.tokens import decode_token
@@ -23,22 +24,13 @@ async def live(ws: WebSocket, meeting_id: int, token: str = ""):
     # Accept before closing so browsers see our 44xx code instead of a generic handshake failure (1006).
     await ws.accept()
     user_id = decode_token(token, settings)
-    with sessionmaker() as db:
-        user = db.get(User, user_id) if user_id else None
-        if user is None:
-            await ws.close(code=CLOSE_UNAUTHORIZED)
-            return
-        joined = db.scalar(
-            select(Attendance.id).where(Attendance.meeting_id == meeting_id, Attendance.user_id == user.id)
-        )
-        if joined is None:
-            await ws.close(code=CLOSE_NOT_JOINED)
-            return
-        participant = LiveParticipant(
-            user_id=user.id, name=user.display_name, profile=profile_for_user(user), share_bpm=user.share_bpm
-        )
+    # DB calls are synchronous; on the event loop they would stall every live room.
+    found = await run_in_threadpool(_load_participant, sessionmaker, meeting_id, user_id)
+    if isinstance(found, int):
+        await ws.close(code=found)
+        return
 
-    participant = await hub.connect(meeting_id, ws, participant)
+    participant = await hub.connect(meeting_id, ws, found)
     await hub.broadcast(meeting_id)
     try:
         while True:
@@ -57,13 +49,34 @@ async def live(ws: WebSocket, meeting_id: int, token: str = ""):
     finally:
         last = await hub.disconnect(meeting_id, ws, participant.user_id)
         if last is not None:
-            _persist(sessionmaker, meeting_id, last)
+            await run_in_threadpool(_persist, sessionmaker, meeting_id, last)
             await hub.broadcast(meeting_id)
+
+
+def _load_participant(sessionmaker, meeting_id: int, user_id: int | None) -> LiveParticipant | int:
+    """The participant, or the close code to reject the socket with."""
+    with sessionmaker() as db:
+        user = db.get(User, user_id) if user_id else None
+        if user is None:
+            return CLOSE_UNAUTHORIZED
+        joined = db.scalar(
+            select(Attendance.id).where(Attendance.meeting_id == meeting_id, Attendance.user_id == user.id)
+        )
+        if joined is None:
+            return CLOSE_NOT_JOINED
+        return LiveParticipant(
+            user_id=user.id, name=user.display_name, profile=profile_for_user(user), share_bpm=user.share_bpm
+        )
 
 
 def _persist(sessionmaker, meeting_id: int, p: LiveParticipant) -> None:
     with sessionmaker() as db:
-        att = db.scalar(select(Attendance).where(Attendance.meeting_id == meeting_id, Attendance.user_id == p.user_id))
+        # Locked: quick reconnects can run two of these at once, and both add to the same totals.
+        att = db.scalar(
+            select(Attendance)
+            .where(Attendance.meeting_id == meeting_id, Attendance.user_id == p.user_id)
+            .with_for_update()
+        )
         if att is None:
             return
         if p.hr_samples:

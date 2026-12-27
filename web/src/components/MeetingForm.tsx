@@ -98,7 +98,7 @@ export default function MeetingForm({ go }: { go: (v: View) => void }) {
       </div>
       <label>
         Voice chat link
-        <input type="url" value={voiceLink} onChange={(e) => setVoiceLink(e.target.value)}
+        <input type="url" maxLength={512} value={voiceLink} onChange={(e) => setVoiceLink(e.target.value)}
           placeholder="https://t.me/yourgroup?videochat" />
         <span className="muted small">
           Start a voice chat in your Telegram group and paste its invite link. Audio runs in Telegram.

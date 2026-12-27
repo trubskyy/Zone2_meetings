@@ -14,6 +14,7 @@ This is the single source of truth for technical decisions. It replaces the thre
 | 6 | **Heart rate comes from the client.** Sources in order of priority: (a) Web Bluetooth heart-rate strap on desktop Chrome or Android Chrome; (b) self-reported effort or talk test; (c) later, a native companion for iOS, HealthKit and Wear. Garmin, Strava and Apple cloud APIs are used **only for after-session recaps**. | Cloud fitness APIs aren't real-time. iOS web views (including Telegram's) have no Web Bluetooth. |
 | 7 | **Zones are personal.** Default zones use the Karvonen method (percent of heart-rate reserve) with an age-based max-HR estimate (Tanaka formula). Users can override the Zone 2 bounds with lab or field test results. | Fixed BPM cutoffs are wrong for most people. |
 | 8 | **Privacy by default.** Other participants see your *zone*; your BPM is shown only if you set `share_bpm`. | Heart rate is health data, and showing it to coworkers raises workplace-surveillance concerns. |
+| 9 | **Hosting: Fly.io plus Neon Postgres.** The API serves the built web app from the same origin; the bot runs as a second process. Exactly one machine of each. | One domain means no CORS setup. `LiveHub` is in-memory and Telegram allows one poller per token, so neither can be scaled out yet. |
 
 ## Layout
 

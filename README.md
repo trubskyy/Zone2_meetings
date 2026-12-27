@@ -51,6 +51,17 @@ npm run dev
 3. Run the bot: `cd backend && python -m app.bot`. Send `/start` and tap **Open**.
 4. Optional: `/newapp` in BotFather gives a short name for `t.me/<bot>/<app>` invite links, and `/setdomain` enables the Login Widget on the standalone site. Set both in `web/.env.local`.
 
+## Deploy
+
+Production runs on Fly.io (`fly.toml`, `Dockerfile`) with Neon Postgres. One image runs two processes: `app` (the API, which also serves the built web app) and `bot`.
+
+```bash
+fly deploy --ha=false     # one machine per process; live rooms and bot polling both need that
+fly logs
+```
+
+Secrets are set with `fly secrets set`: `Z2_DATABASE_URL` (Neon's direct connection string), `Z2_JWT_SECRET` and `Z2_TELEGRAM_BOT_TOKEN`. Leave `Z2_DEV_LOGIN` unset. Don't run the bot locally with the production token: Telegram allows one poller per token.
+
 ## Repo layout
 
 ```

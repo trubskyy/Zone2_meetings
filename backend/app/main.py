@@ -1,10 +1,21 @@
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
 
 from app.api import auth, live, meetings, users
 from app.config import Settings, get_settings
 from app.db import make_sessionmaker
 from app.live import LiveHub
+
+
+class WebApp(StaticFiles):
+    """The built web app. Vite hashes names under assets/, so only those are safe to cache for long."""
+
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+        hashed = path.startswith("assets/")
+        response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if hashed else "no-cache"
+        return response
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -32,5 +43,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     for module in (auth, users, meetings, live):
         api.include_router(module.router)
     app.include_router(api)
+    if settings.web_dist:
+        # Mounted last so /api routes win.
+        app.mount("/", WebApp(directory=settings.web_dist, html=True), name="web")
     return app
 
