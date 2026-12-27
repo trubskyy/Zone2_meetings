@@ -15,6 +15,8 @@ class WebApp(StaticFiles):
         response = await super().get_response(path, scope)
         hashed = path.startswith("assets/")
         response.headers["Cache-Control"] = "public, max-age=31536000, immutable" if hashed else "no-cache"
+        # Out of search engines until the founder decides otherwise (company repo, brain/decisions.md).
+        response.headers["X-Robots-Tag"] = "noindex"
         return response
 
 

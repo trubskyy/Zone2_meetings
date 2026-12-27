@@ -47,8 +47,8 @@ export default function Login({ onLogin, error }: { onLogin: (u: User) => void; 
 
   return (
     <main className="center stack">
-      <h1>Zone 2 Club</h1>
-      <p className="muted">Talk while you move. Take meetings at a conversational pace.</p>
+      <h1>Rozomove</h1>
+      <p className="muted">A community of Zone 2 movers. Talk while you move, at a conversational pace.</p>
       {(error || failure) && <p className="error">{error || failure}</p>}
       {bot ? <div ref={widget} /> : !DEV_LOGIN && <p className="muted">Open this app from Telegram to sign in.</p>}
       {DEV_LOGIN && (

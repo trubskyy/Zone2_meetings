@@ -75,7 +75,7 @@ export default function App() {
     <main>
       <header className="topbar">
         <button className="link brand" onClick={() => setView({ name: 'list' })}>
-          Zone 2 Club
+          Rozomove
         </button>
         <button className="link" onClick={() => setView({ name: 'profile' })}>
           {user.display_name}

@@ -42,6 +42,7 @@ def test_only_hashed_assets_are_cached(settings, tmp_path):
     with TestClient(app) as client:
         page = client.get("/")
         assert page.headers["cache-control"] == "no-cache"
+        assert page.headers["x-robots-tag"] == "noindex"
         cached = client.get("/", headers={"If-None-Match": page.headers["etag"]})
         assert cached.status_code == 304 and cached.headers["cache-control"] == "no-cache"
         assert "immutable" in client.get("/assets/index-abc123.js").headers["cache-control"]

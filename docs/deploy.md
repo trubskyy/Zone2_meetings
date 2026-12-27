@@ -1,6 +1,6 @@
 # Deploy
 
-Production is https://zone2-club.fly.dev: Fly.io (app `zone2-club`, Virginia) with Neon Postgres. One Docker image (`Dockerfile`) runs two processes, set up in `fly.toml`:
+Production is https://app.rozomove.com: Fly.io (app `zone2-club`, Virginia) with Neon Postgres. The DNS record is a CNAME to `zone2-club.fly.dev` in Cloudflare with the proxy off, so Fly can renew the certificate. One Docker image (`Dockerfile`) runs two processes, set up in `fly.toml`:
 
 - `app`: the FastAPI API, which also serves the built web app on the same origin
 - `bot`: the Telegram bot (polling)
@@ -28,10 +28,11 @@ gh secret set FLY_API_TOKEN
 | What | Where |
 |---|---|
 | `Z2_DATABASE_URL` (Neon's direct connection string), `Z2_JWT_SECRET`, `Z2_TELEGRAM_BOT_TOKEN` | Fly secrets (`fly secrets set`). Changing the JWT secret signs everyone out. |
+| `Z2_GROUP_URL` (Telegram group link for the `/start` reply), `Z2_OLD_TELEGRAM_BOT_TOKEN` (a retired bot, which then replies "we've moved") | Fly secrets, optional |
 | `Z2_WEB_APP_URL`, `Z2_CORS_ORIGINS`, `VITE_TELEGRAM_*` (public build args) | `fly.toml` |
 | `Z2_WEB_DIST` | the Dockerfile |
 
-`Z2_DEV_LOGIN` stays unset in production. Don't run the bot locally with the production token.
+`Z2_DEV_LOGIN` stays unset in production. Don't run the bot locally with the production token. On start the bot sets its own menu button, about text, description and commands (`backend/app/bot.py`).
 
 BotFather: `/setdomain` allows the Login Widget on the domain, and `/newapp` registers the Mini App (its short name goes in `fly.toml`).
 

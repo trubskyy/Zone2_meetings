@@ -2,7 +2,7 @@
 
 ## Name (2026-12-26)
 
-The brand's working name is **Rozomove: a community of Zone 2 movers**. It comes from Ukrainian *rozmova* ("conversation") and *razom* ("together"), plus "move". It isn't trademark-cleared yet, so the code, bot and Fly app keep their current names until it is. See `brain/positioning.md` and `brain/decisions.md` in the company repo. "Zone 2 Meeting" and "Zone 2 Club" below are the earlier names.
+The brand's working name is **Rozomove: a community of Zone 2 movers**. It comes from Ukrainian *rozmova* ("conversation") and *razom* ("together"), plus "move". It isn't trademark-cleared yet. Since 2026-12-27 the app and the bot (`@RozomoveBot`) use it; the repo, the Fly app and the `Z2_` prefix keep their internal names. See `brain/positioning.md` and `brain/decisions.md` in the company repo. "Zone 2 Meeting" and "Zone 2 Club" below are the earlier names.
 
 ## Why now (2026-12-26)
 
