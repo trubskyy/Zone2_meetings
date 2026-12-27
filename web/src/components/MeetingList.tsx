@@ -4,8 +4,21 @@ import { haptic } from '../telegram'
 import type { Meeting } from '../types'
 import type { View } from '../App'
 import { ACTIVITY_LABEL } from '../zones'
+import ZoneBars from './ZoneBars'
 
-const fmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })
+const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
+
+function when(iso: string): string {
+  const d = new Date(iso)
+  const tomorrow = new Date()
+  tomorrow.setDate(tomorrow.getDate() + 1)
+  const day =
+    d.toDateString() === new Date().toDateString() ? 'Today'
+    : d.toDateString() === tomorrow.toDateString() ? 'Tomorrow'
+    : dayFmt.format(d)
+  return `${day}, ${timeFmt.format(d)}`
+}
 
 export function isLiveNow(m: Meeting, now = Date.now()): boolean {
   const start = Date.parse(m.starts_at)
@@ -30,6 +43,7 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
 
   return (
     <section className="stack">
+      <h2>Sessions</h2>
       <div className="row">
         <div className="tabs">
           <button className={!mine ? 'active' : ''} onClick={() => setMine(false)}>
@@ -39,40 +53,55 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
             Mine
           </button>
         </div>
-        <button className="primary" onClick={() => go({ name: 'create' })}>
-          + Host
+        <button className="primary compact" onClick={() => go({ name: 'create' })}>
+          Host
         </button>
       </div>
 
       {error && <p className="error">{error}</p>}
       {meetings === null && !error && <p className="muted">Loading…</p>}
       {meetings?.length === 0 && (
-        <p className="muted">No sessions yet. Host the first one: pick a topic and a time.</p>
+        <div className="card empty">
+          <ZoneBars />
+          <h3>{mine ? 'Nothing planned yet' : 'No sessions yet'}</h3>
+          <p className="muted">
+            {mine ? 'Sessions you join or host show up here.' : 'Host the first one: pick a topic and a time.'}
+          </p>
+        </div>
       )}
 
-      {meetings?.map((m) => (
-        <article key={m.id} className="card stack-sm">
-          <div className="row">
-            <strong>{m.title}</strong>
-            {isLiveNow(m) && <span className="pill live">Live</span>}
-          </div>
-          <div className="muted small">
-            {fmt.format(new Date(m.starts_at))} · {m.duration_min} min · {ACTIVITY_LABEL[m.activity]} ·{' '}
-            {m.attendee_count} going{m.visibility === 'private' ? ' · 🔒' : ''}
-          </div>
-          {m.topic && <p className="small">{m.topic}</p>}
-          <div className="row">
-            <span className="muted small">Host: {m.host.display_name}</span>
-            {m.joined ? (
-              <button className="primary" onClick={() => go({ name: 'live', id: m.id })}>
-                {isLiveNow(m) ? 'Enter' : 'Open'}
-              </button>
-            ) : (
-              <button onClick={() => void join(m)}>Join</button>
-            )}
-          </div>
-        </article>
-      ))}
+      {meetings?.map((m) => {
+        const live = isLiveNow(m)
+        return (
+          <article key={m.id} className={`card session ${live ? 'now' : ''}`}>
+            <div className="row">
+              <span className="when">{when(m.starts_at)}</span>
+              <span className="pills">
+                {m.visibility === 'private' && <span className="pill">Private</span>}
+                {live && <span className="pill live">Live now</span>}
+              </span>
+            </div>
+            <div className="stack-sm">
+              <h3>{m.title}</h3>
+              {m.topic && <p>{m.topic}</p>}
+              <p className="muted small">{ACTIVITY_LABEL[m.activity]} · {m.duration_min} min</p>
+            </div>
+            <div className="row foot">
+              <span className="small grow">
+                Hosted by {m.host.display_name}
+                <span className="muted block">{m.attendee_count} going</span>
+              </span>
+              {m.joined ? (
+                <button className={`compact ${live ? 'primary' : ''}`} onClick={() => go({ name: 'live', id: m.id })}>
+                  {live ? 'Enter' : 'Open'}
+                </button>
+              ) : (
+                <button className="primary compact" onClick={() => void join(m)}>Join</button>
+              )}
+            </div>
+          </article>
+        )
+      })}
     </section>
   )
 }
