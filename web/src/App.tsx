@@ -62,8 +62,9 @@ export default function App() {
 
   if (booting) return <main className="center muted">Loading…</main>
   if (!user) return <Login onLogin={afterLogin} error={error} />
+  // Also asks for heart-rate consent again when its text has changed.
   // The safety self-check comes before anything else, including an invite link (the view is kept for after).
-  if (!user.safety_check_at || retakeCheck)
+  if (!user.safety_check_at || user.hr_consent_lapsed || retakeCheck)
     return (
       <main>
         <Onboarding user={user} onDone={(u) => { setUser(u); setRetakeCheck(false) }} />

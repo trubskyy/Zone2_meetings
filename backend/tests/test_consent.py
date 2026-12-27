@@ -1,7 +1,8 @@
 """Safety self-check, heart-rate consent and the outdoor notice (app/consent.py)."""
 
+from app.api import live as live_api
 from app.api.live import _persist
-from app.consent import HR_CONSENT_VERSION
+from app.consent import HR_CONSENT_VERSION, withdraw_hr_consent
 from app.live import LiveParticipant
 from app.models import Attendance, User
 from tests.test_meetings import _create
@@ -79,7 +80,8 @@ def test_consent_lapses_when_the_text_version_changes(client, login, consent):
         assert u.hr_consent_version == HR_CONSENT_VERSION
         u.hr_consent_version = "2000-01-01"
         db.commit()
-    assert client.get("/api/me", headers=h).json()["hr_consent"] is False
+    me = client.get("/api/me", headers=h).json()
+    assert me["hr_consent"] is False and me["hr_consent_lapsed"] is True  # the app asks again
     assert client.patch("/api/me", json={"resting_hr": 50}, headers=h).status_code == 403
 
 
@@ -98,6 +100,8 @@ def test_withdrawing_consent_mid_session_stops_and_forgets_heart_rate(client, lo
         ws.send_json({"type": "hr", "bpm": 135})
         ws.receive_json()
         client.put("/api/me/hr-consent", json={"granted": False}, headers=h)
+        me = ws.receive_json()["participants"][0]  # everyone's screen is updated right away
+        assert me["bpm"] is None and me["zone"] is None
         ws.send_json({"type": "hr", "bpm": 135})
         assert "heart-rate use is off" in ws.receive_json()["detail"]
         # Opting in again must not bring back readings from before the withdrawal.
@@ -116,3 +120,47 @@ def test_late_save_does_not_restore_erased_heart_rate(client, login):
     with client.app.state.sessionmaker() as db:
         att = db.query(Attendance).filter_by(user_id=user["id"]).one()
         assert att.avg_hr is None and att.samples == 0 and att.zone2_seconds == 60
+
+
+def test_heart_rate_stored_before_consent_existed_is_unused_and_erased_on_no(client, login):
+    h, _, user = login("Ana")
+    guest, _, _ = login("Guest")
+    m = _create(client, h)
+    client.post(f"/api/meetings/{m['id']}/join", json={}, headers=guest)
+    default_zones = client.get("/api/me", headers=h).json()["zones"]
+    with client.app.state.sessionmaker() as db:
+        u = db.get(User, user["id"])
+        u.resting_hr, u.max_hr, u.share_bpm = 50, 190, True
+        db.query(Attendance).filter_by(user_id=user["id"]).one().avg_hr = 135
+        db.commit()
+
+    def avg_hr_seen_by(headers):
+        attendees = client.get(f"/api/meetings/{m['id']}/summary", headers=headers).json()["attendees"]
+        return next(a["avg_hr"] for a in attendees if a["user"]["id"] == user["id"])
+
+    assert client.get("/api/me", headers=h).json()["zones"] == default_zones
+    assert avg_hr_seen_by(guest) is None
+
+    me = client.put("/api/me/hr-consent", json={"granted": False}, headers=h).json()
+    assert me["resting_hr"] is None and me["share_bpm"] is False and me["hr_consent_lapsed"] is False
+    assert avg_hr_seen_by(h) is None
+
+
+def test_consent_withdrawn_while_connecting(client, login, consent, monkeypatch):
+    h, token, user = login("Ana")
+    consent(h)
+    m = _create(client, h)
+    real = live_api._load_participant
+
+    def load_then_withdraw(sessionmaker, *args):
+        stale = real(sessionmaker, *args)
+        with sessionmaker() as db:
+            withdraw_hr_consent(db, db.get(User, user["id"]))
+            db.commit()
+        return stale
+
+    monkeypatch.setattr(live_api, "_load_participant", load_then_withdraw)
+    with client.websocket_connect(f"/api/meetings/{m['id']}/live?token={token}") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "hr", "bpm": 135})
+        assert "heart-rate use is off" in ws.receive_json()["detail"]

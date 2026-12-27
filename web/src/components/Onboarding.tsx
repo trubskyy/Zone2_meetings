@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { api } from '../api'
 import {
   CLEARANCE_ADVICE,
+  HR_CONSENT_CHANGED,
   HR_CONSENT_POINTS,
   HR_CONSENT_TITLE,
   HR_OFF_NOTE,
@@ -16,7 +17,7 @@ type Step = 'intro' | 'check' | 'result' | 'heart-rate'
 
 /** One-time safety self-check plus the heart-rate consent choice. Shown until the self-check is done. */
 export default function Onboarding({ user, onDone }: { user: User; onDone: (u: User) => void }) {
-  const [step, setStep] = useState<Step>('intro')
+  const [step, setStep] = useState<Step>(user.safety_check_at && user.hr_consent_lapsed ? 'heart-rate' : 'intro')
   const [answers, setAnswers] = useState<(boolean | null)[]>(() => SAFETY_QUESTIONS.map(() => null))
   const [saved, setSaved] = useState<User>(user)
   const [busy, setBusy] = useState(false)
@@ -40,8 +41,8 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
       setStep('result')
     })
 
-  const chooseHr = (granted: boolean) =>
-    run(async () => onDone(granted ? await api.setHrConsent(true) : saved))
+  // "No" is sent too: it erases any heart-rate numbers stored before this answer.
+  const chooseHr = (granted: boolean) => run(async () => onDone(await api.setHrConsent(granted)))
 
   if (step === 'intro')
     return (
@@ -94,6 +95,7 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
   return (
     <section className="stack">
       <h2>{HR_CONSENT_TITLE}</h2>
+      {user.hr_consent_lapsed && <p>{HR_CONSENT_CHANGED}</p>}
       <ul className="points">
         {HR_CONSENT_POINTS.map((p) => <li key={p}>{p}</li>)}
       </ul>

@@ -11,6 +11,7 @@ from sqlalchemy.orm import Session
 
 from app.db import utcnow
 from app.models import Attendance, User
+from app.zones import ZoneProfile, profile_for_user, zone_profile
 
 # Bump when the consent text in web/src/consentText.ts changes in substance; users then consent again.
 HR_CONSENT_VERSION = "2026-12-25"
@@ -21,6 +22,21 @@ HR_PROFILE_FIELDS = ("resting_hr", "max_hr", "zone2_low", "zone2_high")
 
 def has_hr_consent(user: User) -> bool:
     return user.hr_consent_at is not None and user.hr_consent_version == HR_CONSENT_VERSION
+
+
+def hr_consent_lapsed(user: User) -> bool:
+    """They opted in to an older text: heart rate is off until they answer again."""
+    return user.hr_consent_at is not None and not has_hr_consent(user)
+
+
+# Reads go through these two, so numbers stored without current consent are neither used nor shown to others.
+
+def shares_hr(user: User) -> bool:
+    return user.share_bpm and has_hr_consent(user)
+
+
+def consented_profile(user: User) -> ZoneProfile:
+    return profile_for_user(user) if has_hr_consent(user) else zone_profile(birth_year=user.birth_year)
 
 
 def grant_hr_consent(user: User) -> None:

@@ -3,11 +3,11 @@ from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
 
 from app.auth.tokens import decode_token
-from app.consent import has_hr_consent
+from app.consent import consented_profile, has_hr_consent, shares_hr
 from app.db import utcnow
 from app.live import LiveHub, LiveParticipant
 from app.models import Attendance, User
-from app.zones import EFFORT_ZONES, profile_for_user
+from app.zones import EFFORT_ZONES
 
 router = APIRouter(tags=["live"])
 
@@ -32,8 +32,12 @@ async def live(ws: WebSocket, meeting_id: int, token: str = ""):
         return
 
     participant = await hub.connect(meeting_id, ws, found)
-    await hub.broadcast(meeting_id)
     try:
+        # Consent may have been withdrawn between loading the participant and registering it with the hub.
+        # Any later withdrawal goes through the hub, so one more look closes the gap.
+        if participant.hr_allowed and not await run_in_threadpool(_consents, sessionmaker, participant.user_id):
+            participant.withdraw_hr()
+        await hub.broadcast(meeting_id)
         while True:
             msg = await ws.receive_json()
             kind = msg.get("type") if isinstance(msg, dict) else None
@@ -72,10 +76,15 @@ def _load_participant(sessionmaker, meeting_id: int, user_id: int | None) -> Liv
         return LiveParticipant(
             user_id=user.id,
             name=user.display_name,
-            profile=profile_for_user(user),
-            share_bpm=user.share_bpm,
+            profile=consented_profile(user),
+            share_bpm=shares_hr(user),
             hr_allowed=has_hr_consent(user),
         )
+
+
+def _consents(sessionmaker, user_id: int) -> bool:
+    with sessionmaker() as db:
+        return has_hr_consent(db.get(User, user_id))
 
 
 def _persist(sessionmaker, meeting_id: int, p: LiveParticipant) -> None:

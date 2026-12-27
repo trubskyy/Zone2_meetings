@@ -25,6 +25,8 @@ export interface User extends UserPublic {
   safety_check_at: string | null
   easy_mode: boolean
   hr_consent: boolean
+  /** Opted in to an older consent text; ask again. */
+  hr_consent_lapsed: boolean
   outdoor_notice_at: string | null
   zones: { resting_hr: number; max_hr: number; estimated: boolean; zones: ZoneBound[] }
 }

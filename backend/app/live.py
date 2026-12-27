@@ -100,11 +100,12 @@ class LiveHub:
                 self.rooms.pop(meeting_id, None)
             return p
 
-    def withdraw_hr(self, user_id: int) -> None:
-        """Call on the event loop, like everything else that touches rooms."""
-        for room in self.rooms.values():
+    async def withdraw_hr(self, user_id: int) -> None:
+        """Clear a user's heart rate from every live room, and from the other participants' screens."""
+        for meeting_id, room in list(self.rooms.items()):
             if user_id in room:
                 room[user_id].withdraw_hr()
+                await self.broadcast(meeting_id)
 
     def state(self, meeting_id: int) -> dict:
         room = self.rooms.get(meeting_id, {})

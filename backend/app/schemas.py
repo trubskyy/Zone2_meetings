@@ -63,6 +63,7 @@ class UserOut(UserPublic):
     safety_check_at: UtcDatetime | None = None
     easy_mode: bool = False
     hr_consent: bool = False
+    hr_consent_lapsed: bool = False  # opted in to an older text; ask again
     outdoor_notice_at: UtcDatetime | None = None
 
 

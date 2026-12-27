@@ -5,23 +5,25 @@ from sqlalchemy.orm import Session
 from app.auth.tokens import current_user
 from app.consent import (
     HR_PROFILE_FIELDS,
+    consented_profile,
     grant_hr_consent,
     has_hr_consent,
+    hr_consent_lapsed,
     record_safety_check,
     withdraw_hr_consent,
 )
 from app.db import get_db, utcnow
 from app.models import User
 from app.schemas import HrConsentIn, SafetyCheckIn, UserOut, UserUpdate
-from app.zones import profile_for_user
 
 router = APIRouter(tags=["users"])
 
 
 def user_out(user: User) -> UserOut:
     out = UserOut.model_validate(user)
-    out.zones = profile_for_user(user).as_dict()
+    out.zones = consented_profile(user).as_dict()
     out.hr_consent = has_hr_consent(user)
+    out.hr_consent_lapsed = hr_consent_lapsed(user)
     return out
 
 
@@ -65,7 +67,7 @@ def hr_consent(
     out = _save(db, user)
     if not body.granted:
         # Also stop any live session. This endpoint runs in a worker thread; the hub belongs to the event loop.
-        from_thread.run_sync(request.app.state.hub.withdraw_hr, user.id)
+        from_thread.run(request.app.state.hub.withdraw_hr, user.id)
     return out
 
 

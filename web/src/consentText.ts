@@ -32,6 +32,9 @@ export const START_EASY = [
 
 export const HR_CONSENT_TITLE = 'Use your heart rate?'
 
+export const HR_CONSENT_CHANGED =
+  'We’ve changed how we use heart rate, so we’re asking again. If you say no, we delete your heart-rate numbers.'
+
 export const HR_CONSENT_POINTS = [
   'Heart rate is health data, so we only use it if you say yes.',
   'We use it to show your zone during a session and to count your Zone 2 minutes afterwards.',

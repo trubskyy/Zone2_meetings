@@ -6,6 +6,7 @@ from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth.tokens import current_user
+from app.consent import shares_hr
 from app.db import get_db, utcnow
 from app.models import Attendance, Meeting, User, Visibility
 from app.schemas import AttendanceOut, JoinIn, MeetingCreate, MeetingOut, MeetingSummary, UserPublic
@@ -136,7 +137,7 @@ def meeting_summary(meeting_id: int, user: User = Depends(current_user), db: Ses
     for a in m.attendances:
         out = AttendanceOut.model_validate(a)
         # Average HR is health data: only visible to its owner or if they opted in to sharing.
-        if a.user_id != user.id and not a.user.share_bpm:
+        if a.user_id != user.id and not shares_hr(a.user):
             out.avg_hr = None
         attendees.append(out)
     total = sum(a.zone2_seconds for a in m.attendances) / 60
