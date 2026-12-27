@@ -29,7 +29,7 @@ gh secret set FLY_API_TOKEN
 |---|---|
 | `Z2_DATABASE_URL` (Neon's direct connection string), `Z2_JWT_SECRET`, `Z2_TELEGRAM_BOT_TOKEN` | Fly secrets (`fly secrets set`). Changing the JWT secret signs everyone out. |
 | `Z2_GROUP_URL` (Telegram group link for the `/start` reply), `Z2_OLD_TELEGRAM_BOT_TOKEN` (a retired bot, which then replies "we've moved") | Fly secrets, optional |
-| `Z2_WEB_APP_URL`, `Z2_CORS_ORIGINS`, `VITE_TELEGRAM_*` (public build args) | `fly.toml` |
+| `Z2_WEB_APP_URL`, `Z2_TELEGRAM_APP_SHORT_NAME`, `Z2_CORS_ORIGINS`, `VITE_TELEGRAM_*` (public build args) | `fly.toml` |
 | `Z2_WEB_DIST` | the Dockerfile |
 
 `Z2_DEV_LOGIN` stays unset in production. Don't run the bot locally with the production token. On start the bot sets its own menu button, about text, description and commands (`backend/app/bot.py`).

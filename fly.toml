@@ -9,6 +9,8 @@ primary_region = "iad"
 
 [env]
   Z2_WEB_APP_URL = "https://app.rozomove.com"
+  # Same short name as above; the bot uses it for its link button in groups.
+  Z2_TELEGRAM_APP_SHORT_NAME = "app"
   # The fly.dev address stays until it redirects (docs/roadmap.md).
   Z2_CORS_ORIGINS = '["https://app.rozomove.com","https://zone2-club.fly.dev"]'
 

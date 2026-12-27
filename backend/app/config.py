@@ -20,6 +20,8 @@ class Settings(BaseSettings):
     old_telegram_bot_token: str = ""
     # Invite link of the community's Telegram group; the /start reply mentions it when set.
     group_url: str = ""
+    # Mini App short name from BotFather (/newapp). The bot links to t.me/<bot>/<name> in groups.
+    telegram_app_short_name: str = ""
     web_app_url: str = "http://localhost:5173"
     cors_origins: list[str] = ["http://localhost:5173"]
     # Directory with the built web app. When set, the API also serves it at / (single-origin production).

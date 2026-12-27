@@ -137,7 +137,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
       </div>
 
       <div className="stack-sm">
-        <h3>How does talking feel right now?</h3>
+        <h3>Talk test: how does talking feel right now?</h3>
         <div className="grid2">
           {EFFORTS.map((e, i) => (
             <button key={e.level} className={`effort zone-${i + 1} ${effort === e.level ? 'active' : ''}`}
