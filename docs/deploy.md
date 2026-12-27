@@ -28,7 +28,7 @@ gh secret set FLY_API_TOKEN
 | What | Where |
 |---|---|
 | `Z2_DATABASE_URL` (Neon's direct connection string), `Z2_JWT_SECRET`, `Z2_TELEGRAM_BOT_TOKEN` | Fly secrets (`fly secrets set`). Changing the JWT secret signs everyone out. |
-| `Z2_GROUP_URL` (Telegram group link for the `/start` reply), `Z2_OLD_TELEGRAM_BOT_TOKEN` (a retired bot, which then replies "we've moved") | Fly secrets, optional |
+| `Z2_GROUP_URL` (community group link: in the `/start` reply, and the default voice chat of public sessions), `Z2_OLD_TELEGRAM_BOT_TOKEN` (a retired bot, which then replies "we've moved") | Fly secrets, optional |
 | `Z2_WEB_APP_URL`, `Z2_TELEGRAM_APP_SHORT_NAME`, `Z2_CORS_ORIGINS`, `VITE_TELEGRAM_*` (public build args) | `fly.toml` |
 | `Z2_WEB_DIST` | the Dockerfile |
 

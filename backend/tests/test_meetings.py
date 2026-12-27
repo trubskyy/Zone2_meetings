@@ -144,3 +144,52 @@ def test_live_room_db_calls_stay_off_the_event_loop(client, login):
         ws.receive_json()
     client.app.state.sessionmaker = real
     assert on_loop == [False, False]  # load on connect, persist on disconnect
+
+
+GROUP = "https://t.me/+communityInvite"
+
+
+@pytest.mark.parametrize(
+    "body, expected",
+    [
+        ({}, GROUP),
+        ({"visibility": "private"}, None),
+        ({"voice_chat": False}, None),
+        ({"voice_chat": False, "voice_link": "mygroup"}, None),
+        ({"voice_link": "mygroup"}, "https://t.me/mygroup?videochat"),
+        ({"visibility": "private", "voice_link": "mygroup"}, "https://t.me/mygroup?videochat"),
+    ],
+)
+def test_voice_chat_defaults_to_the_community_group(client, login, settings, body, expected):
+    settings.group_url = GROUP
+    h, _, _ = login("Host")
+    assert _create(client, h, **body)["voice_link"] == expected
+
+
+def test_no_voice_chat_when_no_community_group_is_set(client, login, settings):
+    settings.group_url = ""
+    h, _, _ = login("Host")
+    assert _create(client, h)["voice_link"] is None
+
+
+@pytest.mark.parametrize(
+    "typed, stored",
+    [
+        (" @My_Group1 ", "https://t.me/My_Group1?videochat"),
+        ("t.me/mygroup", "https://t.me/mygroup?videochat"),
+        ("https://t.me/mygroup/", "https://t.me/mygroup?videochat"),
+        ("t.me/+AbC-123", "https://t.me/+AbC-123"),
+        ("https://t.me/mygroup?videochat=hash", "https://t.me/mygroup?videochat=hash"),
+        ("https://meet.example.com/room", "https://meet.example.com/room"),
+    ],
+)
+def test_group_names_become_voice_chat_links(client, login, typed, stored):
+    h, _, _ = login("Host")
+    assert _create(client, h, voice_link=typed)["voice_link"] == stored
+
+
+@pytest.mark.parametrize("typed", ["", "abc", "my riding group", "javascript:alert(1)"])
+def test_an_unusable_group_name_is_rejected(client, login, typed):
+    h, _, _ = login("Host")
+    r = client.post("/api/meetings", json={"title": "Ride", "starts_at": _soon(), "voice_link": typed}, headers=h)
+    assert r.status_code == 422

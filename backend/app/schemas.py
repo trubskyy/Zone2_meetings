@@ -1,7 +1,8 @@
+import re
 from datetime import UTC, datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, HttpUrl, PlainSerializer, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, PlainSerializer, model_validator
 
 from app.models import Activity, Visibility
 
@@ -97,6 +98,20 @@ class UserUpdate(BaseModel):
 VOICE_LINK_MAX = 512  # Meeting.voice_link column; Postgres enforces it, SQLite doesn't.
 
 
+# A public Telegram group: its name, or its t.me address without anything after it.
+_GROUP_NAME = re.compile(r"(?:(?:https?://)?t\.me/|@)?([a-z][a-z0-9_]{3,31})/?", re.IGNORECASE)
+
+
+def _expand_group_name(value: object) -> object:
+    """Hosts may type just a group's name; ?videochat opens its voice chat directly. Other links stay as they are."""
+    if not isinstance(value, str):
+        return value
+    value = value.strip()
+    if name := _GROUP_NAME.fullmatch(value):
+        return f"https://t.me/{name[1]}?videochat"
+    return f"https://{value}" if value.lower().startswith("t.me/") else value
+
+
 def _fits_column(url: HttpUrl) -> HttpUrl:
     # Check the normalized form: that's what we store, and it can be longer than the input.
     if len(str(url)) > VOICE_LINK_MAX:
@@ -111,7 +126,9 @@ class MeetingCreate(BaseModel):
     duration_min: int = Field(45, ge=10, le=240)
     activity: Activity = Activity.any
     visibility: Visibility = Visibility.public
-    voice_link: Annotated[HttpUrl, AfterValidator(_fits_column)] | None = None
+    # Without a voice_link, a public session uses the community group (Z2_GROUP_URL).
+    voice_chat: bool = True
+    voice_link: Annotated[HttpUrl, BeforeValidator(_expand_group_name), AfterValidator(_fits_column)] | None = None
 
 
 class MeetingOut(BaseModel):
