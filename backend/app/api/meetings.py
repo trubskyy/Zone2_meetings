@@ -5,7 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
-from app.auth.tokens import current_user
+from app.auth.tokens import current_user, get_settings_dep
+from app.config import Settings
 from app.consent import shares_hr
 from app.db import get_db, utcnow
 from app.models import Attendance, Meeting, User, Visibility
@@ -73,8 +74,22 @@ def list_meetings(
     return [meeting_out(m, user) for m in meetings]
 
 
+def _voice_link(body: MeetingCreate, group_url: str) -> str | None:
+    if not body.voice_chat:
+        return None
+    if body.voice_link:
+        return str(body.voice_link)
+    # Never for a private session: anyone in the community group could walk in.
+    return group_url or None if body.visibility == Visibility.public else None
+
+
 @router.post("", response_model=MeetingOut, status_code=status.HTTP_201_CREATED)
-def create_meeting(body: MeetingCreate, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def create_meeting(
+    body: MeetingCreate,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+    settings: Settings = Depends(get_settings_dep),
+):
     m = Meeting(
         title=body.title,
         topic=body.topic,
@@ -83,7 +98,7 @@ def create_meeting(body: MeetingCreate, user: User = Depends(current_user), db: 
         duration_min=body.duration_min,
         activity=body.activity,
         visibility=body.visibility,
-        voice_link=str(body.voice_link) if body.voice_link else None,
+        voice_link=_voice_link(body, settings.group_url),
         invite_code=secrets.token_urlsafe(6) if body.visibility == Visibility.private else None,
     )
     m.attendances.append(Attendance(user_id=user.id))

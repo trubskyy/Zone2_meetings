@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { inviteLinks } from '../telegram'
 import type { Activity, Meeting, User, Visibility } from '../types'
@@ -6,6 +6,13 @@ import type { View } from '../App'
 import { ACTIVITY_LABEL } from '../zones'
 
 const VISIBILITY_LABEL: Record<Visibility, string> = { public: 'Anyone', private: 'Invite link only' }
+
+/**
+ * A public group name (with or without @), or a link with or without https://.
+ * The server (_expand_group_name in schemas.py) accepts the same forms and turns a name into a voice chat link.
+ */
+const GROUP_PATTERN =
+  '\\s*(@?[A-Za-z][A-Za-z0-9_]{3,31}|https?://[^\\s.\\/:]+(\\.[^\\s.\\/:]+)+\\S*|[^\\s.\\/:]+(\\.[^\\s.\\/:]+)+\\/\\S+)\\s*'
 
 function CopyLink({ label, url }: { label: string; url: string }) {
   const [copied, setCopied] = useState(false)
@@ -45,9 +52,22 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
   // Easy mode (a "yes" on the safety self-check) defaults to walking.
   const [activity, setActivity] = useState<Activity>(me.easy_mode ? 'walk' : 'bike')
   const [visibility, setVisibility] = useState<Visibility>('public')
-  const [voiceLink, setVoiceLink] = useState('')
+  const [voiceChat, setVoiceChat] = useState(true)
+  const [ownGroup, setOwnGroup] = useState(false)
+  const [group, setGroup] = useState('')
+  // Null until we know whether this deployment has a community group.
+  const [hasCommunityGroup, setHasCommunityGroup] = useState<boolean | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [created, setCreated] = useState<Meeting | null>(null)
+
+  useEffect(() => {
+    // If we can't tell, ask for a group rather than promise one.
+    api.config().then((c) => setHasCommunityGroup(c.community_group), () => setHasCommunityGroup(false))
+  }, [])
+
+  // The community group is open to everyone, so a private session always needs its own chat.
+  const offersCommunityGroup = visibility === 'public' && hasCommunityGroup !== false
+  const asksForGroup = voiceChat && (ownGroup || !offersCommunityGroup)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -60,7 +80,8 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
         duration_min: duration,
         activity,
         visibility,
-        voice_link: voiceLink.trim() || null,
+        voice_chat: voiceChat,
+        voice_link: asksForGroup ? group.trim() : null,
       })
       if (m.visibility === 'private') setCreated(m)
       else go({ name: 'list' })
@@ -88,11 +109,11 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
     <form className="stack" onSubmit={submit}>
       <h2>Host a session</h2>
       <label>
-        Title
+        Session name
         <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={140} placeholder="Founders ride" />
       </label>
       <label>
-        Topic
+        Topic (optional)
         <textarea value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={2000} rows={3}
           placeholder="What will you talk about? Add 2–3 prompt questions." />
       </label>
@@ -124,16 +145,43 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
           ))}
         </div>
       </fieldset>
-      <label>
-        Voice chat link
-        <input type="url" maxLength={512} value={voiceLink} onChange={(e) => setVoiceLink(e.target.value)}
-          placeholder="https://t.me/yourgroup?videochat" />
-        <span className="muted small">
-          Start a voice chat in your Telegram group and paste its invite link. Audio runs in Telegram.
-        </span>
-      </label>
+      <fieldset className="card stack-sm">
+        <label className="check">
+          <input type="checkbox" checked={voiceChat} onChange={(e) => setVoiceChat(e.target.checked)} />
+          <span>
+            <strong>Voice chat in Telegram</strong>
+            <span className="muted small block">
+              {!voiceChat ? 'Off: this session has no voice chat.'
+                : asksForGroup ? 'You start the voice chat in your group.'
+                : 'In the Rozomove group. Nothing to set up here.'}
+            </span>
+          </span>
+        </label>
+        {voiceChat && offersCommunityGroup && (
+          <div className="choices">
+            {[false, true].map((own) => (
+              <button key={String(own)} type="button" className={ownGroup === own ? 'active' : ''}
+                aria-pressed={ownGroup === own} onClick={() => setOwnGroup(own)}>
+                {own ? 'My own group' : 'Rozomove group'}
+              </button>
+            ))}
+          </div>
+        )}
+        {asksForGroup && (
+          <label>
+            Your Telegram group
+            <input value={group} onChange={(e) => setGroup(e.target.value)} required maxLength={512}
+              autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="mygroup"
+              pattern={GROUP_PATTERN} title="A group name like mygroup, or an invite link" />
+            <span className="muted small">
+              {visibility === 'private' && hasCommunityGroup && 'The Rozomove group is open to everyone, so a private session needs its own. '}
+              Type its public name. If it has none, paste its invite link.
+            </span>
+          </label>
+        )}
+      </fieldset>
       {error && <p className="error">{error}</p>}
-      <button className="primary" disabled={!title.trim()}>
+      <button className="primary" disabled={!title.trim() || hasCommunityGroup === null}>
         Create session
       </button>
     </form>

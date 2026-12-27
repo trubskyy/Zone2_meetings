@@ -18,8 +18,11 @@ class Settings(BaseSettings):
     dev_login: bool = False
     # Token of a retired bot. While set, the bot process also answers there, pointing people to the current bot.
     old_telegram_bot_token: str = ""
-    # Invite link of the community's Telegram group; the /start reply mentions it when set.
+    # Link to the community's Telegram group: in the /start reply, and the default voice chat of public sessions.
+    # A public group can use https://t.me/<name>?videochat, which opens its voice chat directly.
     group_url: str = ""
+    # Mini App short name from BotFather (/newapp). The bot links to t.me/<bot>/<name> in groups.
+    telegram_app_short_name: str = ""
     web_app_url: str = "http://localhost:5173"
     cors_origins: list[str] = ["http://localhost:5173"]
     # Directory with the built web app. When set, the API also serves it at / (single-origin production).

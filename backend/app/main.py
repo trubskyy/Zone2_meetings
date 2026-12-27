@@ -42,6 +42,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     def health():
         return {"ok": True}
 
+    @api.get("/config")
+    def config():
+        # What the web app needs to know about this deployment. Public, so no links or secrets.
+        return {"community_group": bool(settings.group_url)}
+
     for module in (auth, users, meetings, live):
         api.include_router(module.router)
     app.include_router(api)

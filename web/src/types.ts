@@ -53,6 +53,8 @@ export interface MeetingCreate {
   duration_min: number
   activity: Activity
   visibility: Visibility
+  voice_chat: boolean
+  /** A Telegram group name or a link. Null: the community group for public sessions. */
   voice_link: string | null
 }
 

@@ -57,3 +57,35 @@ def test_a_broken_retired_bot_does_not_stop_the_current_one(monkeypatch, old_tok
     monkeypatch.setattr(bot.asyncio, "Event", StopAtOnce)
     asyncio.run(bot.run())
     assert started == expected and stopped == expected[::-1]
+
+
+@pytest.mark.parametrize("command", ["start", "sessions"])
+@pytest.mark.parametrize(
+    "chat_type, short_name, expected",
+    [
+        ("private", "app", "https://app.example"),
+        ("group", "app", "https://t.me/RozomoveBot/app"),
+        ("supergroup", "app", "https://t.me/RozomoveBot/app"),
+        ("supergroup", "", "https://t.me/RozomoveBot"),
+    ],
+)
+def test_app_button_fits_the_chat(monkeypatch, tmp_path, command, chat_type, short_name, expected):
+    """Telegram refuses web_app buttons outside private chats, so groups get a plain link."""
+    settings = Settings(
+        _env_file=None,
+        telegram_bot_token="1:new",
+        telegram_app_short_name=short_name,
+        web_app_url="https://app.example",
+        database_url=f"sqlite:///{tmp_path}/bot.db",
+    )
+    monkeypatch.setattr(bot, "get_settings", lambda: settings)
+    app = bot.build_application()
+    [handler] = [h for h in app.handlers[0] if command in h.commands]
+    message = SimpleNamespace(reply_text=AsyncMock())
+    update = SimpleNamespace(effective_message=message, effective_chat=SimpleNamespace(type=chat_type))
+    asyncio.run(handler.callback(update, SimpleNamespace(bot=SimpleNamespace(username="RozomoveBot"))))
+    [[button]] = message.reply_text.call_args.kwargs["reply_markup"].inline_keyboard
+    if chat_type == "private":
+        assert button.web_app.url == expected and button.url is None
+    else:
+        assert button.url == expected and button.web_app is None

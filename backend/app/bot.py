@@ -18,6 +18,7 @@ from telegram import (
     Update,
     WebAppInfo,
 )
+from telegram.constants import ChatType
 from telegram.error import TelegramError
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
@@ -50,8 +51,9 @@ def welcome(group_url: str = "") -> str:
     )
 
 
-def _open_button(url: str, text: str = "Open Rozomove") -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup([[InlineKeyboardButton(text, web_app=WebAppInfo(url=url))]])
+def app_link(bot_username: str, short_name: str) -> str:
+    """Opens the Mini App from any chat; without a short name, opens the private chat with the bot."""
+    return f"https://t.me/{bot_username}/{short_name}" if short_name else f"https://t.me/{bot_username}"
 
 
 def build_application() -> Application:
@@ -59,10 +61,19 @@ def build_application() -> Application:
     if not settings.telegram_bot_token:
         raise SystemExit("Set Z2_TELEGRAM_BOT_TOKEN to run the bot.")
     sessionmaker = make_sessionmaker(settings.database_url)
-    web_app_url = settings.web_app_url
+
+    def open_button(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> InlineKeyboardMarkup:
+        # Telegram rejects the whole message if a web_app button is sent outside a private chat.
+        if update.effective_chat.type == ChatType.PRIVATE:
+            button = InlineKeyboardButton(text, web_app=WebAppInfo(url=settings.web_app_url))
+        else:
+            button = InlineKeyboardButton(text, url=app_link(context.bot.username, settings.telegram_app_short_name))
+        return InlineKeyboardMarkup([[button]])
 
     async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
-        await update.effective_message.reply_text(welcome(settings.group_url), reply_markup=_open_button(web_app_url))
+        await update.effective_message.reply_text(
+            welcome(settings.group_url), reply_markup=open_button(update, context, "Open Rozomove")
+        )
 
     async def sessions(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
         now = utcnow()
@@ -75,12 +86,12 @@ def build_application() -> Application:
             ).all()
             lines = [f"• {m.starts_at:%a %d %b %H:%M} UTC — {m.title} ({m.activity.value})" for m in upcoming]
         text = "Upcoming sessions:\n" + "\n".join(lines) if lines else "No sessions scheduled yet — host one!"
-        await update.effective_message.reply_text(text, reply_markup=_open_button(web_app_url, "Join or host"))
+        await update.effective_message.reply_text(text, reply_markup=open_button(update, context, "Join or host"))
 
     async def post_init(app: Application) -> None:
         # The persistent button next to the chat input.
         await app.bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(text="Open Rozomove", web_app=WebAppInfo(url=web_app_url))
+            menu_button=MenuButtonWebApp(text="Open Rozomove", web_app=WebAppInfo(url=settings.web_app_url))
         )
         try:
             await app.bot.set_my_short_description(ABOUT)

@@ -13,6 +13,9 @@ import { NOT_MEDICAL, OUTDOOR_NOTICE } from '../consentText'
 // Activities that may happen outdoors; a treadmill never does.
 const MAYBE_OUTDOOR = new Set(['walk', 'run', 'bike', 'any'])
 
+// Telegram invite links open the group itself; only public groups can link straight to the voice chat.
+const GROUP_INVITE = /^https:\/\/t\.me\/(\+|joinchat\/)/i
+
 const STATUS_LABEL = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting', closed: 'Disconnected' }
 
 interface Props {
@@ -137,7 +140,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
       </div>
 
       <div className="stack-sm">
-        <h3>How does talking feel right now?</h3>
+        <h3>Talk test: how does talking feel right now?</h3>
         <div className="grid2">
           {EFFORTS.map((e, i) => (
             <button key={e.level} className={`effort zone-${i + 1} ${effort === e.level ? 'active' : ''}`}
@@ -150,9 +153,14 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
       </div>
 
       {meeting.voice_link ? (
-        <button className="primary" onClick={() => openLink(meeting.voice_link!)}>Open voice chat</button>
+        <div className="stack-sm">
+          <button className="primary" onClick={() => openLink(meeting.voice_link!)}>Open voice chat</button>
+          {GROUP_INVITE.test(meeting.voice_link) && (
+            <p className="muted small">This opens the Telegram group. Tap Join at the top when the voice chat is on.</p>
+          )}
+        </div>
       ) : (
-        <p className="muted small">The host hasn't added a voice chat link yet.</p>
+        <p className="muted small">This session has no voice chat.</p>
       )}
 
       <div className="stack-sm">
