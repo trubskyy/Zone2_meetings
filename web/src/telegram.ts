@@ -43,11 +43,16 @@ export function initTelegram(): void {
 function applyTheme(tg: TelegramWebApp): void {
   document.documentElement.dataset.theme = tg.colorScheme
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim()
+  // Separate tries: older Telegram versions may refuse one and accept the other.
   try {
     tg.setHeaderColor(bg)
+  } catch {
+    /* keeps Telegram's own header colour */
+  }
+  try {
     tg.setBackgroundColor(bg)
   } catch {
-    /* older Telegram versions only accept theme keys */
+    /* keeps Telegram's own background colour */
   }
 }
 

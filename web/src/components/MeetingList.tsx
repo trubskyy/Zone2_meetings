@@ -76,7 +76,10 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
           <article key={m.id} className={`card session ${live ? 'now' : ''}`}>
             <div className="row">
               <span className="when">{when(m.starts_at)}</span>
-              {live ? <span className="pill live">Live now</span> : m.visibility === 'private' && <span className="pill">Private</span>}
+              <span className="pills">
+                {m.visibility === 'private' && <span className="pill">Private</span>}
+                {live && <span className="pill live">Live now</span>}
+              </span>
             </div>
             <div className="stack-sm">
               <h3>{m.title}</h3>

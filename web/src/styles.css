@@ -105,6 +105,7 @@ button.danger { color: var(--danger); }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: 20px; padding: 18px; }
 .notice { background: var(--notice); border-radius: 16px; padding: 14px 16px; }
 .pill { font-size: 0.8rem; font-weight: 700; padding: 3px 10px; border-radius: 99px; background: var(--soft); color: var(--accent); white-space: nowrap; }
+.pills { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .pill.live { background: var(--z2); color: var(--on-zone); }
 .pill.live::before {
   content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 6px; border-radius: 50%;
