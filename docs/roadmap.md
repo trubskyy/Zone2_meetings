@@ -20,10 +20,12 @@ Run **Zone 2 Club** by hand. See the community playbook in the company repo ([`c
 - [x] Live zone room over WebSocket (heart rate or self-reported effort)
 - [x] Web app: meeting list, create, live view, profile, Web Bluetooth heart rate
 - [x] Bot: `/start` opens the Mini App, `/sessions` lists upcoming sessions
-- [x] Deploy: Fly.io with Neon Postgres, https://zone2-club.fly.dev
+- [x] Deploy: Fly.io with Neon Postgres, Fly app `zone2-club`
 - [x] Alembic migrations and CI (tests, migrations on Postgres, web build; optional deploy from `main`), see [deploy.md](deploy.md)
 - [x] Safety self-check at first sign-in (easy mode on any "yes"), explicit heart-rate consent with withdrawal and erasure, one-time outdoor notice, "zones are estimates" copy
-- [ ] Register the bot and Mini App with BotFather; set the domain for the Login Widget
+- [ ] Move to `app.rozomove.com` and `@RozomoveBot`: certificate, settings, BotFather domain and Mini App, Rozomove naming, `noindex`
+- [ ] Test on a real iPhone and Android: sign-in, `?startapp=` link, live zone, talk test, and whether a Telegram voice chat keeps running while the Mini App is open
+- [ ] A week after the move: redirect `zone2-club.fly.dev` to `app.rozomove.com`, drop it from CORS, retire `@Qplaxf_bot`
 - [ ] Bot reminders 15 min before a session you joined
 - [ ] Streaks and a weekly "Zone 2 minutes" recap message
 - [ ] Session recap in the group: who rode, total Zone 2 minutes

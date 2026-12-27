@@ -1,0 +1,59 @@
+"""Bot texts and the retired bot. Nothing here talks to Telegram."""
+
+import asyncio
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
+
+import pytest
+from telegram.error import InvalidToken
+
+from app import bot
+from app.config import Settings
+
+
+def test_profile_texts_fit_telegram_limits():
+    assert len(bot.ABOUT) <= 120
+    assert len(bot.DESCRIPTION) <= 512
+    assert "Not a medical device" in bot.ABOUT
+
+
+def test_welcome_mentions_the_group_only_when_set():
+    assert "Sessions and chat" not in bot.welcome()
+    assert "Sessions and chat: https://t.me/+abc" in bot.welcome("https://t.me/+abc")
+    assert "t.me/rozomove" in bot.welcome() and "Not a medical device" in bot.welcome()
+
+
+def test_retired_bot_points_to_the_current_one():
+    app = bot.build_moved_application("1:old", "RozomoveBot")
+    message = SimpleNamespace(reply_text=AsyncMock())
+    [handler] = app.handlers[0]
+    asyncio.run(handler.callback(SimpleNamespace(effective_message=message), None))
+    assert "@RozomoveBot" in message.reply_text.call_args.args[0]
+
+
+@pytest.mark.parametrize("old_token, expected", [("", ["new"]), ("1:new", ["new"]), ("1:old", ["new", "old"])])
+def test_a_broken_retired_bot_does_not_stop_the_current_one(monkeypatch, old_token, expected):
+    new, old = SimpleNamespace(name="new", bot=SimpleNamespace(username="RozomoveBot")), SimpleNamespace(name="old")
+    started, stopped = [], []
+
+    async def start(app):
+        started.append(app.name)
+        if app is old:
+            raise InvalidToken("revoked")
+
+    async def stop(app):
+        stopped.append(app.name)
+
+    class StopAtOnce(asyncio.Event):
+        async def wait(self):
+            return True
+
+    settings = Settings(_env_file=None, telegram_bot_token="1:new", old_telegram_bot_token=old_token)
+    monkeypatch.setattr(bot, "get_settings", lambda: settings)
+    monkeypatch.setattr(bot, "build_application", lambda: new)
+    monkeypatch.setattr(bot, "build_moved_application", lambda token, username: old)
+    monkeypatch.setattr(bot, "_start", start)
+    monkeypatch.setattr(bot, "_stop", stop)
+    monkeypatch.setattr(bot.asyncio, "Event", StopAtOnce)
+    asyncio.run(bot.run())
+    assert started == expected and stopped == expected[::-1]

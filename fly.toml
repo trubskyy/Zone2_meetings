@@ -3,15 +3,17 @@ app = "zone2-club"
 primary_region = "iad"
 
 [build.args]
-  VITE_TELEGRAM_BOT_USERNAME = "Qplaxf_bot"
+  VITE_TELEGRAM_BOT_USERNAME = "RozomoveBot"
   # Mini App short name registered with BotFather (/newapp).
-  VITE_TELEGRAM_APP_SHORT_NAME = "zone2club"
+  VITE_TELEGRAM_APP_SHORT_NAME = "app"
 
 [env]
-  Z2_WEB_APP_URL = "https://zone2-club.fly.dev"
-  Z2_CORS_ORIGINS = '["https://zone2-club.fly.dev"]'
+  Z2_WEB_APP_URL = "https://app.rozomove.com"
+  # The fly.dev address stays until it redirects (docs/roadmap.md).
+  Z2_CORS_ORIGINS = '["https://app.rozomove.com","https://zone2-club.fly.dev"]'
 
-# Secrets (fly secrets): Z2_DATABASE_URL, Z2_JWT_SECRET, Z2_TELEGRAM_BOT_TOKEN
+# Secrets (fly secrets): Z2_DATABASE_URL, Z2_JWT_SECRET, Z2_TELEGRAM_BOT_TOKEN,
+# and optionally Z2_OLD_TELEGRAM_BOT_TOKEN and Z2_GROUP_URL (see docs/deploy.md)
 
 [deploy]
   # Applies database migrations before the new API and bot start; a failure stops the deploy.

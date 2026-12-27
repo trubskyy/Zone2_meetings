@@ -16,6 +16,10 @@ class Settings(BaseSettings):
     telegram_auth_max_age_s: int = 24 * 3600
     # Enables POST /api/auth/dev for local development without Telegram. Never enable in production.
     dev_login: bool = False
+    # Token of a retired bot. While set, the bot process also answers there, pointing people to the current bot.
+    old_telegram_bot_token: str = ""
+    # Invite link of the community's Telegram group; the /start reply mentions it when set.
+    group_url: str = ""
     web_app_url: str = "http://localhost:5173"
     cors_origins: list[str] = ["http://localhost:5173"]
     # Directory with the built web app. When set, the API also serves it at / (single-origin production).

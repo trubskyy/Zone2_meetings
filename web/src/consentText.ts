@@ -4,7 +4,7 @@
 // so that everyone is asked again.
 
 export const NOT_MEDICAL =
-  "Zone 2 Club isn't a medical device and doesn't give medical advice. Zones are estimates, not medical readings."
+  "Rozomove isn't a medical device and doesn't give medical advice. Zones are estimates, not medical readings."
 
 /** Own wording, after the ACSM 2018 pre-participation logic (not the PAR-Q+ form itself). */
 export const SAFETY_QUESTIONS = [
