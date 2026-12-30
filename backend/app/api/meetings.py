@@ -1,7 +1,8 @@
 import secrets
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, HTTPException, Query, status
+from anyio import from_thread
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session, selectinload
 
@@ -86,6 +87,7 @@ def _voice_link(body: MeetingCreate, group_url: str) -> str | None:
 @router.post("", response_model=MeetingOut, status_code=status.HTTP_201_CREATED)
 def create_meeting(
     body: MeetingCreate,
+    request: Request,
     user: User = Depends(current_user),
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings_dep),
@@ -104,6 +106,8 @@ def create_meeting(
     m.attendances.append(Attendance(user_id=user.id))
     db.add(m)
     db.commit()
+    # This endpoint runs in a worker thread; the scheduler belongs to the event loop.
+    from_thread.run_sync(request.app.state.reminders.wake)
     return meeting_out(load_meeting(db, m.id), user)
 
 

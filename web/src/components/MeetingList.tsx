@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
-import { haptic } from '../telegram'
+import { allowReminders, haptic } from '../telegram'
 import type { Meeting } from '../types'
 import type { View } from '../App'
 import { ACTIVITY_LABEL } from '../zones'
@@ -39,6 +39,7 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
     haptic()
     const updated = await api.join(m.id)
     setMeetings((ms) => ms?.map((x) => (x.id === m.id ? updated : x)) ?? null)
+    allowReminders()
   }
 
   return (

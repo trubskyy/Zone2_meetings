@@ -16,6 +16,7 @@ This is the single source of truth for technical decisions. It replaces the thre
 | 8 | **Privacy by default.** Other participants see your *zone*; your BPM is shown only if you set `share_bpm`. | Heart rate is health data, and showing it to coworkers raises workplace-surveillance concerns. |
 | 9 | **Hosting: Fly.io plus Neon Postgres.** The API serves the built web app from the same origin; the bot runs as a second process. Exactly one machine of each. Alembic migrates Postgres before each release. See `deploy.md`. | One domain means no CORS setup. `LiveHub` is in-memory and Telegram allows one poller per token, so neither can be scaled out yet. |
 | 10 | **Heart rate needs explicit, versioned consent; the safety self-check stays on the device.** Without consent the server drops BPM and refuses heart-rate profile fields; withdrawing erases them, including in a live session. Self-check answers are never sent, only the outcome (`easy_mode`: walking and the talk test by default). | Heart rate is GDPR special-category data (Art. 9 explicit consent). Storing self-check answers would be more health data than we need. |
+| 11 | **Session reminders are sent by the API process, not the bot.** `ReminderScheduler` sleeps until 15 minutes before the next session, and creating a session wakes it. `Attendance.reminded_at` is claimed before sending, so nobody gets two. | Polling from the bot would keep Neon awake all month, beyond the free plan's 100 compute hours. Like `LiveHub`, it relies on one API process. |
 
 ## Layout
 
@@ -31,6 +32,7 @@ backend/            FastAPI app (Python 3.11+)
     auth/           Telegram initData + Login Widget verification, JWT
     api/            routers: auth, me, meetings, live (WebSocket)
     live.py         LiveHub: in-memory room state and broadcasting
+    reminders.py    Telegram reminders 15 minutes before a session (runs in the API process)
     bot.py          Telegram bot (python-telegram-bot v21, polling)
   migrations/       Alembic migrations (Postgres), applied by app/migrate.py
   tests/
@@ -48,7 +50,7 @@ docs/               product and technical docs
 
 - **User**: `telegram_id`, display name, optional `birth_year`, `resting_hr`, `max_hr`, `zone2_low`/`zone2_high` overrides, `share_bpm`; safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`.
 - **Meeting**: title, topic, host, `starts_at` (UTC), `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public` or `private` with an `invite_code`), `voice_link`.
-- **Attendance**: user × meeting, with `joined_at`, `left_at`, `samples`, `avg_hr`, `zone2_seconds`, `tracked_seconds`.
+- **Attendance**: user × meeting, with `joined_at`, `left_at`, `reminded_at`, `samples`, `avg_hr`, `zone2_seconds`, `tracked_seconds`.
 
 ## Live protocol (`/api/meetings/{id}/live?token=<jwt>`)
 

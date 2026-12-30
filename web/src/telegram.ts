@@ -4,7 +4,7 @@
 
 interface TelegramWebApp {
   initData: string
-  initDataUnsafe: { start_param?: string }
+  initDataUnsafe: { start_param?: string; user?: { allows_write_to_pm?: boolean } }
   colorScheme: 'light' | 'dark'
   onEvent(event: 'themeChanged', cb: () => void): void
   setHeaderColor(color: string): void
@@ -13,6 +13,7 @@ interface TelegramWebApp {
   expand(): void
   openLink(url: string): void
   openTelegramLink(url: string): void
+  requestWriteAccess?(callback?: (allowed: boolean) => void): void
   BackButton: { show(): void; hide(): void; onClick(cb: () => void): void; offClick(cb: () => void): void }
   HapticFeedback?: { impactOccurred(style: 'light' | 'medium' | 'heavy'): void }
 }
@@ -68,6 +69,23 @@ export function openLink(url: string): void {
     else tg.openLink(url)
   } else {
     window.open(url, '_blank', 'noopener')
+  }
+}
+
+let askedToMessage = false
+
+/**
+ * Lets the bot send session reminders. People who came through a session link never pressed Start in the bot,
+ * and Telegram blocks its messages until they agree. Asks at most once each time the app is opened.
+ */
+export function allowReminders(): void {
+  const tg = webApp()
+  if (!inTelegram() || !tg || askedToMessage || tg.initDataUnsafe.user?.allows_write_to_pm) return
+  askedToMessage = true
+  try {
+    tg.requestWriteAccess?.()
+  } catch {
+    /* Telegram older than 6.9 can't ask */
   }
 }
 
