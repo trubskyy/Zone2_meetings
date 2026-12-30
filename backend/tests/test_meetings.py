@@ -61,6 +61,38 @@ def test_leaving_after_moving(client, login, starts_in, still_joined):
     assert client.get(f"/api/meetings/{mid}", headers=guest).json()["joined"] is still_joined
 
 
+def test_host_cancels_a_session(client, login, monkeypatch):
+    (host, _, _), (guest, token, _), (other, _, _) = login("Ana"), login("Bo"), login("Cy")
+    mid = _create(client, host)["id"]
+    client.post(f"/api/meetings/{mid}/join", json={}, headers=guest)
+    woken = []
+    monkeypatch.setattr(client.app.state.reminders, "wake", lambda: woken.append(1))
+
+    assert client.post(f"/api/meetings/{mid}/cancel", headers=guest).status_code == 403
+    assert not woken
+    for _ in range(2):  # a second tap changes nothing
+        assert client.post(f"/api/meetings/{mid}/cancel", headers=host).json()["cancelled"] is True
+    assert woken == [1]
+
+    # People who joined still see it, marked; nobody else does, and nobody can join or enter.
+    assert [m["cancelled"] for m in client.get("/api/meetings", headers=guest).json()] == [True]
+    assert client.get("/api/meetings", headers=other).json() == []
+    for headers in (guest, other):
+        assert client.post(f"/api/meetings/{mid}/join", json={}, headers=headers).status_code == 410
+    with client.websocket_connect(f"/api/meetings/{mid}/live?token={token}") as ws:
+        with pytest.raises(WebSocketDisconnect) as closed:
+            ws.receive_json()
+    assert closed.value.code == 4403
+
+
+def test_cancelling_is_refused_after_the_start_and_hides_private_sessions(client, login):
+    (host, _, _), (other, _, _) = login("Ana"), login("Bo")
+    started = _create(client, host, starts_at=_soon(-5))["id"]
+    assert client.post(f"/api/meetings/{started}/cancel", headers=host).status_code == 409
+    private = _create(client, host, visibility="private", voice_chat=False)["id"]
+    assert client.post(f"/api/meetings/{private}/cancel", headers=other).status_code == 404
+
+
 def test_finished_meetings_drop_off_the_list(client, login):
     h, _, _ = login("Host")
     _create(client, h, starts_at=(datetime.now(UTC) - timedelta(hours=2)).isoformat(), duration_min=30)

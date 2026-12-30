@@ -6,7 +6,7 @@ from app.auth.tokens import decode_token
 from app.consent import consented_profile, has_hr_consent, shares_hr
 from app.db import utcnow
 from app.live import LiveHub, LiveParticipant
-from app.models import Attendance, User
+from app.models import Attendance, Meeting, User
 from app.zones import EFFORT_ZONES
 
 router = APIRouter(tags=["live"])
@@ -69,7 +69,11 @@ def _load_participant(sessionmaker, meeting_id: int, user_id: int | None) -> Liv
         if user is None:
             return CLOSE_UNAUTHORIZED
         joined = db.scalar(
-            select(Attendance.id).where(Attendance.meeting_id == meeting_id, Attendance.user_id == user.id)
+            select(Attendance.id)
+            .join(Meeting)
+            .where(
+                Attendance.meeting_id == meeting_id, Attendance.user_id == user.id, Meeting.cancelled_at.is_(None)
+            )
         )
         if joined is None:
             return CLOSE_NOT_JOINED

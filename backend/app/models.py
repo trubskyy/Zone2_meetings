@@ -66,6 +66,8 @@ class Meeting(Base):
     invite_code: Mapped[str | None] = mapped_column(String(32), index=True)
     # Telegram voice-chat invite link (or any audio link) — we don't host audio inside Telegram.
     voice_link: Mapped[str | None] = mapped_column(String(512))
+    # The host called it off. The row stays, so people who joined can be told and still see it.
+    cancelled_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     host: Mapped[User] = relationship()
@@ -83,6 +85,8 @@ class Attendance(Base):
     left_at: Mapped[datetime | None]
     # Set when the Telegram reminder is sent (app/reminders.py), so nobody gets it twice.
     reminded_at: Mapped[datetime | None]
+    # The same for the message that the session was cancelled.
+    cancel_told_at: Mapped[datetime | None]
 
     # Aggregates only — raw HR samples are not persisted (see docs/risks-and-safety.md).
     samples: Mapped[int] = mapped_column(default=0)

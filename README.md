@@ -25,7 +25,7 @@ Market, business model, positioning, community playbook, content and sales live 
 - Host and join public sessions, or private ones by invite link; audio uses a Telegram voice-chat link
 - A live room: your zone from a Bluetooth heart-rate strap (Chrome on desktop or Android) or from the talk test; others see your zone, not your BPM
 - A post-session summary with your minutes in Zone 2
-- Telegram reminders 15 minutes before a session you joined
+- Telegram reminders 15 minutes before a session you joined, and a message if the host cancels it
 - Sign-up counts per channel, from `src_<name>` links
 - A bot: `/start` opens the Mini App, `/sessions` lists upcoming sessions
 

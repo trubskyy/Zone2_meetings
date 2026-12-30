@@ -152,6 +152,7 @@ class MeetingOut(BaseModel):
     voice_link: str | None
     attendee_count: int = 0
     joined: bool = False
+    cancelled: bool = False
     # Only returned to the host.
     invite_code: str | None = None
 

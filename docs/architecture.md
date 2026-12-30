@@ -70,7 +70,7 @@ backend/
     live.py         LiveHub: who is in which room, and their zone minutes
     zones.py        heart-rate zone maths, no I/O
     consent.py      heart-rate consent rules
-    reminders.py    Telegram reminders 15 minutes before a session
+    reminders.py    Telegram messages: reminders 15 minutes before, and cancelled sessions
     sources.py      which channel brought people: src_<name> links and the report
     bot.py          the Telegram bot
     migrate.py      brings the database schema up to date on deploy
@@ -135,6 +135,8 @@ In code a session is a `Meeting`, and a person taking part is an `Attendance`. T
 - **Voice link** (`_voice_link`): the host's own link if given, otherwise the community group for public sessions. Private sessions never fall back to the community group.
 - **Leaving** before the start, or without having taken part, deletes the attendance, and with it the reminder. Otherwise it keeps their minutes and sets `left_at`. The app offers it before the start, to everyone but the host.
 
+- **Cancelling** is for the host, before the start. It sets `cancelled_at` and keeps the row. Nobody can join or enter any more, and it disappears from the list except for people who joined, who see it marked as cancelled.
+
 ### Live rooms: `live.py`, `api/live.py`
 
 `LiveHub` keeps rooms in memory: meeting → person → `LiveParticipant`. One person can have several sockets, for example a phone and a laptop.
@@ -166,6 +168,8 @@ Heart rate is health data, so it is used only after an explicit yes to the curre
 3. If Telegram was unreachable or asked us to slow down, undo the claim and try again in 30 seconds. If the person blocked the bot, or the send timed out, don't retry.
 4. Sleep until 15 minutes before the next session. Creating a session calls `wake()`, because it may be the new earliest.
 
+The same loop tells people that a session was cancelled. Cancelling calls `wake()`, and `cancel_told_at` is claimed like `reminded_at`. The host isn't told, and no reminder goes out for a cancelled session.
+
 It sleeps instead of polling so that the Neon database can suspend when nobody uses it.
 
 ### Sources: `sources.py`
@@ -192,7 +196,7 @@ There is no router: a screen changes by calling `setView` (passed down as `go`).
 | `Onboarding` | Six safety questions, then the heart-rate choice. Answers stay on the device; only the outcome is sent |
 | `MeetingList` | Upcoming sessions and your own; join or open one |
 | `MeetingForm` | Host a session; shows invite links for a private one |
-| `LiveMeeting` | Your zone, the talk test, the voice-chat button, and everyone else's zone. Guests can leave before the start |
+| `LiveMeeting` | Your zone, the talk test, the voice-chat button, and everyone else's zone. Before the start, guests can leave and the host can cancel (`ExitSession`) |
 | `Summary` | Your Zone 2 minutes and the group's total |
 | `Profile` | Zones, heart-rate consent, and retaking the safety check |
 
@@ -238,8 +242,8 @@ One `User` hosts many `Meeting`s. An `Attendance` links one user to one meeting,
 | Table | Fields |
 |---|---|
 | **User** | Identity: `telegram_id`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`<br/>`source` (from the link at first sign-in), `created_at` |
-| **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `created_at` |
-| **Attendance** | `meeting_id`, `user_id`, `joined_at`, `left_at`, `reminded_at`, `samples` (heart-rate readings counted), `avg_hr`, `tracked_seconds`, `zone2_seconds` |
+| **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `cancelled_at`, `created_at` |
+| **Attendance** | `meeting_id`, `user_id`, `joined_at`, `left_at`, `reminded_at`, `cancel_told_at`, `samples` (heart-rate readings counted), `avg_hr`, `tracked_seconds`, `zone2_seconds` |
 
 All times are stored as UTC without a time zone (`db.utcnow()`), because SQLite drops it. The API sends them with a `Z`, and the web app shows local time.
 
@@ -257,6 +261,7 @@ Everything is under `/api`. All routes need the token except sign-in, `/health` 
 | `GET /meetings` (`?mine=true`), `POST /meetings` | List or create sessions |
 | `GET /meetings/{id}` | One session |
 | `POST /meetings/{id}/join`, `/leave` | Join or leave |
+| `POST /meetings/{id}/cancel` | Cancel your own session before it starts |
 | `GET /meetings/{id}/summary` | Everyone's totals |
 | `WS /meetings/{id}/live?token=` | Live room, see below |
 | `GET /health`, `GET /config` | Health check; whether a community group is set |
@@ -303,7 +308,7 @@ The server closes the socket with **4401** (not signed in) or **4403** (hasn't j
 | `test_consent.py` | Consent, withdrawal, the safety check |
 | `test_telegram_auth.py` | Telegram signatures and sign-in |
 | `test_zones.py` | Zone maths |
-| `test_reminders.py` | Who is reminded, retries, sleeping and waking |
+| `test_reminders.py` | Who is reminded or told of a cancellation, retries, sleeping and waking |
 | `test_sources.py` | `src_` links and the report |
 | `test_bot.py` | Bot replies and buttons |
 | `test_deploy.py` | Migrations match the models; serving the web app |
@@ -324,7 +329,7 @@ The web app has no automated tests, only `npm run typecheck`. CI also runs the m
 
 ## Known gaps
 
-- A session can't be edited or cancelled after it's created, and its host can't leave it.
+- A session can't be edited after it's created. A host can cancel it before the start, not after.
 - Names over 128 characters or photo URLs over 512 can make sign-in fail on Postgres.
 - Someone who quits onboarding after the safety questions isn't asked about heart rate again. They can turn it on in their profile.
 - Data export and account deletion aren't built.
