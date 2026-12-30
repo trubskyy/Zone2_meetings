@@ -37,9 +37,15 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
 
   const join = async (m: Meeting) => {
     haptic()
-    const updated = await api.join(m.id)
-    setMeetings((ms) => ms?.map((x) => (x.id === m.id ? updated : x)) ?? null)
-    allowReminders()
+    setError(null)
+    try {
+      const updated = await api.join(m.id)
+      setMeetings((ms) => ms?.map((x) => (x.id === m.id ? updated : x)) ?? null)
+      allowReminders()
+    } catch (e) {
+      setError((e as Error).message)
+      api.meetings(mine).then(setMeetings, () => {}) // it may have been cancelled since the list loaded
+    }
   }
 
   return (

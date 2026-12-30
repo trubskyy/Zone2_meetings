@@ -5,7 +5,7 @@ import pytest
 from starlette.websockets import WebSocketDisconnect
 
 from app.db import utcnow
-from app.models import Attendance
+from app.models import Attendance, Meeting
 
 
 def _soon(minutes: int = 10) -> str:
@@ -82,7 +82,36 @@ def test_host_cancels_a_session(client, login, monkeypatch):
     with client.websocket_connect(f"/api/meetings/{mid}/live?token={token}") as ws:
         with pytest.raises(WebSocketDisconnect) as closed:
             ws.receive_json()
-    assert closed.value.code == 4403
+    assert closed.value.code == 4410
+
+
+def test_cancelling_reaches_people_already_in_the_room(client, login):
+    (host, _, _), (guest, token, _) = login("Ana"), login("Bo")
+    mid = _create(client, host)["id"]
+    client.post(f"/api/meetings/{mid}/join", json={}, headers=guest)
+    with client.websocket_connect(f"/api/meetings/{mid}/live?token={token}") as ws:
+        assert ws.receive_json()["type"] == "state"
+        assert client.post(f"/api/meetings/{mid}/cancel", headers=host).status_code == 200
+        assert ws.receive_json() == {"type": "cancelled"}
+
+
+def test_cancelled_while_connecting(client, login, monkeypatch):
+    from app.api import live
+
+    host, token, _ = login("Ana")
+    mid = _create(client, host)["id"]
+    load = live._load_participant
+
+    def load_then_cancel(sessionmaker, meeting_id, user_id):
+        found = load(sessionmaker, meeting_id, user_id)
+        with sessionmaker() as db:
+            db.get(Meeting, meeting_id).cancelled_at = utcnow()
+            db.commit()
+        return found
+
+    monkeypatch.setattr(live, "_load_participant", load_then_cancel)
+    with client.websocket_connect(f"/api/meetings/{mid}/live?token={token}") as ws:
+        assert ws.receive_json() == {"type": "cancelled"}
 
 
 def test_cancelling_is_refused_after_the_start_and_hides_private_sessions(client, login):
@@ -193,7 +222,7 @@ def test_live_room_db_calls_stay_off_the_event_loop(client, login):
         ws.send_json({"type": "effort", "level": "conversational"})
         ws.receive_json()
     client.app.state.sessionmaker = real
-    assert on_loop == [False, False]  # load on connect, persist on disconnect
+    assert on_loop == [False, False, False]  # load on connect, look again for a cancellation, persist on disconnect
 
 
 GROUP = "https://t.me/+communityInvite"

@@ -111,8 +111,14 @@ class LiveHub:
         room = self.rooms.get(meeting_id, {})
         return {"type": "state", "participants": [p.public_state() for p in room.values()]}
 
+    async def announce_cancelled(self, meeting_id: int) -> None:
+        """Tell everyone in the room that the host cancelled. The web app then closes its connection."""
+        await self._send_all(meeting_id, {"type": "cancelled"})
+
     async def broadcast(self, meeting_id: int) -> None:
-        message = self.state(meeting_id)
+        await self._send_all(meeting_id, self.state(meeting_id))
+
+    async def _send_all(self, meeting_id: int, message: dict) -> None:
         sockets = [ws for p in list(self.rooms.get(meeting_id, {}).values()) for ws in list(p.sockets)]
         for ws in sockets:
             try:

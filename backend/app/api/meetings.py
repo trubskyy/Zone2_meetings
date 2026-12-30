@@ -167,8 +167,9 @@ def cancel_meeting(
             raise HTTPException(status.HTTP_409_CONFLICT, "This session has already started.")
         m.cancelled_at = utcnow()
         db.commit()
-        # Tells everyone who joined (app/reminders.py).
+        # Tells everyone who joined on Telegram (app/reminders.py), and whoever is in the live room already.
         from_thread.run_sync(request.app.state.reminders.wake)
+        from_thread.run(request.app.state.hub.announce_cancelled, m.id)
     return meeting_out(m, user)
 
 

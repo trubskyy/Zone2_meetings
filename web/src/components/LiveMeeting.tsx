@@ -17,7 +17,7 @@ const MAYBE_OUTDOOR = new Set(['walk', 'run', 'bike', 'any'])
 // Telegram invite links open the group itself; only public groups can link straight to the voice chat.
 const GROUP_INVITE = /^https:\/\/t\.me\/(\+|joinchat\/)/i
 
-const STATUS_LABEL = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting', closed: 'Disconnected' }
+const STATUS_LABEL = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting', closed: 'Disconnected', cancelled: 'Cancelled' }
 
 interface Props {
   id: number
@@ -91,7 +91,21 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
     api.outdoorNoticeSeen().then(onMe, () => onMe({ ...me, outdoor_notice_at: new Date().toISOString() }))
   }
 
+  const cancelled = status === 'cancelled' || Boolean(meeting?.cancelled)
+  useEffect(() => {
+    if (cancelled) sensorRef.current?.disconnect()
+  }, [cancelled])
+
   if (!meeting) return <p className="muted">Loading…</p>
+  if (cancelled)
+    return (
+      <section className="stack">
+        <h2>{meeting.title}</h2>
+        <p className="notice" role="alert">This session was cancelled by its host.</p>
+        <button className="primary" onClick={() => go({ name: 'list' })}>See other sessions</button>
+      </section>
+    )
+
   const showOutdoor = !me.outdoor_notice_at && MAYBE_OUTDOOR.has(meeting.activity)
 
   const zone = self?.zone ?? null

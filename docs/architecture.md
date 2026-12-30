@@ -203,7 +203,7 @@ There is no router: a screen changes by calling `setView` (passed down as `go`).
 Three helpers do the difficult parts:
 
 - **`telegram.ts`** is the only file that uses the Telegram SDK. Every function is safe to call in a normal browser. `allowReminders` asks for permission to message people who never pressed Start in the bot.
-- **`useLive.ts`** keeps the live connection open. It re-sends the current reading every 3 seconds, because the server counts time between readings. It reconnects after 2 seconds, except when the server says you're not signed in or haven't joined.
+- **`useLive.ts`** keeps the live connection open. It re-sends the current reading every 3 seconds, because the server counts time between readings. It reconnects after 2 seconds, except when the server says you're not signed in, haven't joined, or the session was cancelled.
 - **`heartRate.ts`** reads Bluetooth straps. It works in Chrome on desktop and Android, not on iPhone, so the talk test must always work.
 
 The login token is kept in `sessionStorage`, so it lasts until the tab closes. In Telegram, the app signs in again by itself each time.
@@ -286,7 +286,9 @@ Server → everyone in the room, after each change:
 
 Server → only the sender, if a message was refused: `{"type": "error", "detail": "..."}`.
 
-The server closes the socket with **4401** (not signed in) or **4403** (hasn't joined). It accepts the connection first, because otherwise browsers hide the code.
+Server → everyone in the room, if the host cancels: `{"type": "cancelled"}`. The web app then closes the connection.
+
+The server closes the socket with **4401** (not signed in), **4403** (hasn't joined) or **4410** (cancelled). It accepts the connection first, because otherwise browsers hide the code.
 
 ## Rules that must hold
 

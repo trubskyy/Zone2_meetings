@@ -14,6 +14,7 @@ router = APIRouter(tags=["live"])
 # Close codes in the 4000 range are application-defined.
 CLOSE_UNAUTHORIZED = 4401
 CLOSE_NOT_JOINED = 4403
+CLOSE_CANCELLED = 4410
 
 
 @router.websocket("/meetings/{meeting_id}/live")
@@ -37,6 +38,9 @@ async def live(ws: WebSocket, meeting_id: int, token: str = ""):
         # Any later withdrawal goes through the hub, so one more look closes the gap.
         if participant.hr_allowed and not await run_in_threadpool(_consents, sessionmaker, participant.user_id):
             participant.withdraw_hr()
+        # The same gap for a session cancelled while they were connecting.
+        if await run_in_threadpool(_cancelled, sessionmaker, meeting_id):
+            await ws.send_json({"type": "cancelled"})
         await hub.broadcast(meeting_id)
         while True:
             msg = await ws.receive_json()
@@ -69,14 +73,12 @@ def _load_participant(sessionmaker, meeting_id: int, user_id: int | None) -> Liv
         if user is None:
             return CLOSE_UNAUTHORIZED
         joined = db.scalar(
-            select(Attendance.id)
-            .join(Meeting)
-            .where(
-                Attendance.meeting_id == meeting_id, Attendance.user_id == user.id, Meeting.cancelled_at.is_(None)
-            )
+            select(Attendance.id).where(Attendance.meeting_id == meeting_id, Attendance.user_id == user.id)
         )
         if joined is None:
             return CLOSE_NOT_JOINED
+        if db.get(Meeting, meeting_id).cancelled_at is not None:
+            return CLOSE_CANCELLED
         return LiveParticipant(
             user_id=user.id,
             name=user.display_name,
@@ -89,6 +91,11 @@ def _load_participant(sessionmaker, meeting_id: int, user_id: int | None) -> Liv
 def _consents(sessionmaker, user_id: int) -> bool:
     with sessionmaker() as db:
         return has_hr_consent(db.get(User, user_id))
+
+
+def _cancelled(sessionmaker, meeting_id: int) -> bool:
+    with sessionmaker() as db:
+        return db.get(Meeting, meeting_id).cancelled_at is not None
 
 
 def _persist(sessionmaker, meeting_id: int, p: LiveParticipant) -> None:
