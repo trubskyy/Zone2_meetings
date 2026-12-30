@@ -121,6 +121,23 @@ def test_sleeps_until_the_next_reminder(db, scheduler):
     assert run(scheduler) == pytest.approx(3600, abs=5)
 
 
+def test_session_that_becomes_due_while_sending_is_not_skipped(db, scheduler, telegram, monkeypatch):
+    session_in(db, 14.9, (1,))
+    session_in(db, 15.5, (2,))
+    clock = [utcnow()]
+    monkeypatch.setattr(reminders, "utcnow", lambda: clock[0])
+    send = telegram.send_message
+
+    async def slow_send(*args, **kwargs):
+        await send(*args, **kwargs)
+        clock[0] += timedelta(minutes=1)
+
+    monkeypatch.setattr(telegram, "send_message", slow_send)
+    assert run(scheduler) == 0
+    run(scheduler)
+    assert [s[0] for s in telegram.sent] == [1, 2]
+
+
 def test_loop_wakes_for_a_new_session_and_survives_errors(scheduler, monkeypatch, caplog):
     monkeypatch.setattr(reminders, "RETRY_S", 0.01)
     monkeypatch.setattr(reminders.log, "disabled", False)  # Alembic's logging setup in test_deploy turns it off

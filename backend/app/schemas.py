@@ -21,11 +21,16 @@ UtcDatetime = Annotated[
 
 # --- auth ---
 
-class WebAppAuthIn(BaseModel):
+class StartIn(BaseModel):
+    # Payload of the link that opened the app (?startapp= or ?start=); see app/sources.py.
+    start: str | None = None
+
+
+class WebAppAuthIn(StartIn):
     init_data: str
 
 
-class LoginWidgetAuthIn(BaseModel):
+class LoginWidgetAuthIn(StartIn):
     model_config = ConfigDict(extra="allow")
     id: int
     first_name: str = ""
@@ -33,7 +38,7 @@ class LoginWidgetAuthIn(BaseModel):
     hash: str
 
 
-class DevAuthIn(BaseModel):
+class DevAuthIn(StartIn):
     name: str = Field(min_length=1, max_length=64)
     telegram_id: int | None = None
 

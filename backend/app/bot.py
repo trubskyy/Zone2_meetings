@@ -25,6 +25,7 @@ from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandl
 from app.config import get_settings
 from app.db import make_sessionmaker, utcnow
 from app.models import Meeting, Visibility
+from app.sources import source_from_start
 
 log = logging.getLogger(__name__)
 
@@ -62,17 +63,23 @@ def build_application() -> Application:
         raise SystemExit("Set Z2_TELEGRAM_BOT_TOKEN to run the bot.")
     sessionmaker = make_sessionmaker(settings.database_url)
 
-    def open_button(update: Update, context: ContextTypes.DEFAULT_TYPE, text: str) -> InlineKeyboardMarkup:
+    def open_button(
+        update: Update, context: ContextTypes.DEFAULT_TYPE, text: str, source: str | None = None
+    ) -> InlineKeyboardMarkup:
         # Telegram rejects the whole message if a web_app button is sent outside a private chat.
         if update.effective_chat.type == ChatType.PRIVATE:
-            button = InlineKeyboardButton(text, web_app=WebAppInfo(url=settings.web_app_url))
+            url = settings.web_app_url
+            if source:  # t.me/<bot>?start=src_ig: hand it on, so the app can record it at sign-in
+                url = f"{url.rstrip('/')}/?start=src_{source}"
+            button = InlineKeyboardButton(text, web_app=WebAppInfo(url=url))
         else:
             button = InlineKeyboardButton(text, url=app_link(context.bot.username, settings.telegram_app_short_name))
         return InlineKeyboardMarkup([[button]])
 
     async def start(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        source = source_from_start(context.args[0]) if context.args else None
         await update.effective_message.reply_text(
-            welcome(settings.group_url), reply_markup=open_button(update, context, "Open Rozomove")
+            welcome(settings.group_url), reply_markup=open_button(update, context, "Open Rozomove", source)
         )
 
     async def sessions(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:

@@ -83,13 +83,14 @@ class ReminderScheduler:
 
     async def send_due(self) -> float:
         """Send what is due and return the seconds until the next look."""
-        due = await asyncio.to_thread(self._due, utcnow())
+        now = utcnow()
+        due = await asyncio.to_thread(self._due, now)
         retry = False
         if due:
             async with self._make_bot(self._token) as bot:
                 for r in due:
                     retry |= not await self._send(bot, r)
-        return RETRY_S if retry else await asyncio.to_thread(self._next_delay, utcnow())
+        return RETRY_S if retry else await asyncio.to_thread(self._next_delay, now)
 
     async def _send(self, bot: Bot, r: Reminder) -> bool:
         """False if it should be tried again."""
@@ -132,12 +133,13 @@ class ReminderScheduler:
                 if a.joined_at <= m.starts_at - LEAD
             ]
 
-    def _next_delay(self, now: datetime) -> float:
+    def _next_delay(self, looked_at: datetime) -> float:
+        # From the time of the last look, so a session that became due while we were sending isn't skipped.
         with self._db() as db:
-            starts_at = db.scalar(select(func.min(Meeting.starts_at)).where(Meeting.starts_at > now + LEAD))
+            starts_at = db.scalar(select(func.min(Meeting.starts_at)).where(Meeting.starts_at > looked_at + LEAD))
         if starts_at is None:
             return MAX_SLEEP_S
-        return min((starts_at - LEAD - now).total_seconds(), MAX_SLEEP_S)
+        return min(max((starts_at - LEAD - utcnow()).total_seconds(), 0.0), MAX_SLEEP_S)
 
     def _claim(self, attendance_id: int) -> bool:
         with self._db() as db:

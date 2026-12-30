@@ -32,6 +32,7 @@ backend/            FastAPI app (Python 3.11+)
     auth/           Telegram initData + Login Widget verification, JWT
     api/            routers: auth, me, meetings, live (WebSocket)
     live.py         LiveHub: in-memory room state and broadcasting
+    sources.py      where people came from: src_<name> links and the sign-up report
     reminders.py    Telegram reminders 15 minutes before a session (runs in the API process)
     bot.py          Telegram bot (python-telegram-bot v21, polling)
   migrations/       Alembic migrations (Postgres), applied by app/migrate.py
@@ -48,7 +49,7 @@ docs/               product and technical docs
 
 ## Data model
 
-- **User**: `telegram_id`, display name, optional `birth_year`, `resting_hr`, `max_hr`, `zone2_low`/`zone2_high` overrides, `share_bpm`; safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`.
+- **User**: `telegram_id`, display name, optional `birth_year`, `resting_hr`, `max_hr`, `zone2_low`/`zone2_high` overrides, `share_bpm`, `source` (the link's `src_<name>` at first sign-in); safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`.
 - **Meeting**: title, topic, host, `starts_at` (UTC), `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public` or `private` with an `invite_code`), `voice_link`.
 - **Attendance**: user × meeting, with `joined_at`, `left_at`, `reminded_at`, `samples`, `avg_hr`, `zone2_seconds`, `tracked_seconds`.
 
