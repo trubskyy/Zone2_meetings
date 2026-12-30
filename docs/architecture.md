@@ -179,8 +179,9 @@ It sleeps instead of polling so that the Neon database can suspend when nobody u
 10 minutes after a public session's planned end, the same loop posts a recap in the Telegram group, if `Z2_GROUP_CHAT_ID` is set. `Meeting.recap_at` is claimed before posting.
 
 - It names people who took part for at least a minute, by first name. People who turned off `name_in_recap` are only counted.
-- It shows the group's total Zone 2 minutes, never one person's. With fewer than two people the total would be personal, so nothing is posted.
-- Minutes of people still in the room aren't saved yet, so they are read from `LiveHub.unsaved_totals`.
+- It shows the group's total Zone 2 minutes, never one person's. If only one person was in Zone 2, the total is left out, because it would be theirs. With fewer than two people taking part, nothing is posted.
+- Minutes of people still in the room aren't saved yet, so they are read from `LiveHub.unsaved_totals`. If someone is saved while the recap is being built, it is tried again 30 seconds later.
+- Titles and names are cleaned, so nobody can use the bot to post links or mentions.
 - A recap more than 3 hours late, for example after an outage, is dropped.
 
 ### Sources: `sources.py`

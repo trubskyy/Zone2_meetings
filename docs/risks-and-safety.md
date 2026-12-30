@@ -14,7 +14,7 @@
 - **Zone, not BPM**, is shared by default (`share_bpm = false`).
 - **Teams:** employers see aggregate data only, never individual heart rate or attendance used for performance purposes. Put this in the Teams contract.
 - Keep raw heart-rate samples only as long as needed. Today we store per-session aggregates only.
-- **Group recap (built):** after a public session, the Telegram group sees first names and the group's total Zone 2 minutes, never one person's minutes and nothing about heart rate. There is no recap if only one person took part. The session screen says so beforehand, and people can hide their name in their profile.
+- **Group recap (built):** after a public session, the Telegram group sees first names and the group's total Zone 2 minutes, never one person's minutes and nothing about heart rate. There is no total if only one person was in Zone 2, and no recap if only one took part. The session screen says so beforehand, and people can hide their name in their profile.
 - **Channel of origin (built):** we store which link brought someone (`source`, such as "ig") at first sign-in. Reports show totals only. There are no ad or analytics pixels.
 - HIPAA generally applies to covered entities (healthcare providers and plans) and their business associates. Check this again if we ever sell to health plans or clinics.
 

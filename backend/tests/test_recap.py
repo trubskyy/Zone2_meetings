@@ -6,7 +6,9 @@ from datetime import timedelta
 import pytest
 from telegram.error import Forbidden, NetworkError
 
+from app.api import live
 from app.db import make_sessionmaker, utcnow
+from app.main import create_app
 from app.models import Attendance, Meeting, User, Visibility
 from app.recap import recap_text
 from app.reminders import MAX_SLEEP_S, RETRY_S, ReminderScheduler
@@ -81,9 +83,9 @@ def run(scheduler):
         ([("Ana", 30), ("Bo", 12, False), ("Cy", 1)], "Ana, Cy and 1 more moved together and logged 43 Zone 2 minutes."),
         ([("Ana", 30, False), ("Bo", 12, False)], "2 people moved together and logged 42 Zone 2 minutes."),
         ([("Ana", 30), ("Bo", 12), ("Cy", 0)], "Ana and Bo moved together and logged 42 Zone 2 minutes."),
-        ([("@ana_k", 30), ("Bo", 12)], "ana_k and Bo moved together and logged 42 Zone 2 minutes."),
+        ([("Ana", 30), ("Bo\nJoin now", 12)], "Ana and Bo moved together and logged 42 Zone 2 minutes."),
     ],
-    ids=["first names", "opted out", "all opted out", "never took part", "no mentions"],
+    ids=["first names", "opted out", "all opted out", "never took part", "one line"],
 )
 def test_recap_text(people, expected):
     assert recap_text(ended(10, people), {}) == f"Easy Hour\n\n{expected}"
@@ -101,6 +103,21 @@ def test_long_lists_are_cut():
 def test_people_still_in_the_room_count():
     m = ended(10, [("Ana", 30), ("Bo", 0)])
     assert "Ana and Bo moved together and logged 50 Zone 2 minutes" in recap_text(m, {2: (1500.0, 1200.0)})
+
+
+def test_total_is_left_out_if_only_one_person_was_in_zone_2():
+    m = ended(10)
+    m.attendances[1].zone2_seconds = 5
+    assert recap_text(m, {}) == "Easy Hour\n\nAna and Bo moved together."
+
+
+def test_names_and_titles_cannot_mention_or_link():
+    m = ended(10, [("(@durov)", 30), ("https://evil.example", 12)])
+    m.title = "Free  coins\n@someone t.me/spam http://localhost"
+    text = recap_text(m, {})
+    assert text.count("\n") == 2
+    for live in ("@durov", "@someone", "://", "evil.example", "t.me"):
+        assert live not in text
 
 
 def test_time_outside_zone_2_is_not_counted_as_zone_2():
@@ -149,6 +166,31 @@ def test_retried_only_when_telegram_was_unreachable(db, scheduler, telegram):
     assert telegram.sent == []
 
 
+def test_posts_minutes_that_are_not_saved_yet(db, scheduler, telegram):
+    save(db, ended(11, [("Ana", 30), ("Bo", 0)]))
+    scheduler._unsaved_totals = lambda meeting_id: {2: (1500.0, 1200.0)}
+    run(scheduler)
+    assert "logged 50 Zone 2 minutes" in telegram.sent[0][1]
+
+
+def test_looks_again_if_someone_leaves_meanwhile(db, scheduler, telegram):
+    m = save(db, ended(11, [("Ana", 30), ("Bo", 0)]))
+    snapshots = [{2: (1500.0, 1200.0)}, {}]  # in the room before the database was read, saved after
+    scheduler._unsaved_totals = lambda meeting_id: snapshots.pop(0) if snapshots else {}
+    assert run(scheduler) == RETRY_S and telegram.sent == []
+    m.attendances[1].tracked_seconds, m.attendances[1].zone2_seconds = 1500, 1200
+    db.commit()
+    run(scheduler)
+    assert "logged 50 Zone 2 minutes" in telegram.sent[0][1]
+
+
+def test_api_connects_the_recap_to_the_group_and_the_live_room(settings):
+    app = create_app(settings.model_copy(update={"group_chat_id": GROUP, "telegram_app_short_name": "app"}))
+    scheduler = app.state.reminders
+    assert scheduler._group_chat_id == GROUP and scheduler._app_short_name == "app"
+    assert scheduler._unsaved_totals == app.state.hub.unsaved_totals
+
+
 def test_people_can_hide_their_name(client, login):
     headers, _, user = login("Ana")
     assert user["name_in_recap"] is True
@@ -157,13 +199,17 @@ def test_people_can_hide_their_name(client, login):
     assert client.patch("/api/me", json={"birth_year": 1990}, headers=headers).json()["name_in_recap"] is False
 
 
-def test_live_room_reports_unsaved_time(client, login):
+def test_live_room_reports_unsaved_time(client, login, monkeypatch):
     headers, token, user = login("Ana")
     body = {"title": "Ride", "starts_at": utcnow().isoformat() + "Z", "voice_chat": False}
     mid = client.post("/api/meetings", json=body, headers=headers).json()["id"]
     hub = client.app.state.hub
     assert hub.unsaved_totals(mid) == {}
+    while_saving = []
+    monkeypatch.setattr(live, "_persist", lambda *args: while_saving.append(hub.unsaved_totals(mid)))
     with client.websocket_connect(f"/api/meetings/{mid}/live?token={token}") as ws:
         ws.receive_json()
         hub.rooms[mid][user["id"]].tracked_s, hub.rooms[mid][user["id"]].zone2_s = 90.0, 60.0
         assert hub.unsaved_totals(mid) == {user["id"]: (90.0, 60.0)}
+    assert while_saving == [{user["id"]: (90.0, 60.0)}]
+    assert hub.unsaved_totals(mid) == {}

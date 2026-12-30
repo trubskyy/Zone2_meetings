@@ -73,6 +73,8 @@ class LiveParticipant:
 class LiveHub:
     def __init__(self) -> None:
         self.rooms: dict[int, dict[int, LiveParticipant]] = {}
+        # Left the room, but their totals aren't in the database yet: (meeting id, participant).
+        self._saving: list[tuple[int, LiveParticipant]] = []
         self._lock = asyncio.Lock()
 
     async def connect(self, meeting_id: int, ws: WebSocket, participant: LiveParticipant) -> LiveParticipant:
@@ -86,7 +88,7 @@ class LiveHub:
             return existing
 
     async def disconnect(self, meeting_id: int, ws: WebSocket, user_id: int) -> LiveParticipant | None:
-        """Remove a socket. Returns the participant if this was their last connection."""
+        """Remove a socket. Returns the participant if this was their last connection; save them, then call saved()."""
         async with self._lock:
             room = self.rooms.get(meeting_id, {})
             p = room.get(user_id)
@@ -98,7 +100,11 @@ class LiveHub:
             del room[user_id]
             if not room:
                 self.rooms.pop(meeting_id, None)
+            self._saving.append((meeting_id, p))
             return p
+
+    def saved(self, participant: LiveParticipant) -> None:
+        self._saving = [(mid, p) for mid, p in self._saving if p is not participant]
 
     async def withdraw_hr(self, user_id: int) -> None:
         """Clear a user's heart rate from every live room, and from the other participants' screens."""
@@ -112,8 +118,13 @@ class LiveHub:
         return {"type": "state", "participants": [p.public_state() for p in room.values()]}
 
     def unsaved_totals(self, meeting_id: int) -> dict[int, tuple[float, float]]:
-        """Seconds (tracked, in Zone 2) of people still in the room; saved only when they leave."""
-        return {p.user_id: (p.tracked_s, p.zone2_s) for p in self.rooms.get(meeting_id, {}).values()}
+        """Seconds (tracked, in Zone 2) that aren't in the database yet: people in the room, or just leaving it."""
+        totals: dict[int, tuple[float, float]] = {}
+        leaving = [p for mid, p in self._saving if mid == meeting_id]
+        for p in [*self.rooms.get(meeting_id, {}).values(), *leaving]:
+            tracked, zone2 = totals.get(p.user_id, (0.0, 0.0))
+            totals[p.user_id] = (tracked + p.tracked_s, zone2 + p.zone2_s)
+        return totals
 
     async def announce_cancelled(self, meeting_id: int) -> None:
         """Tell everyone in the room that the host cancelled. The web app then closes its connection."""

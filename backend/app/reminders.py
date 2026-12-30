@@ -109,8 +109,7 @@ class ReminderScheduler:
         """Send what is due and return the seconds until the next look."""
         now = utcnow()
         due = await asyncio.to_thread(self._due, now)
-        recaps = await self._recaps(now) if self._group_chat_id else []
-        retry = False
+        recaps, retry = await self._recaps(now) if self._group_chat_id else ([], False)
         if due or recaps:
             async with self._make_bot(self._token) as bot:
                 for n in due:
@@ -233,24 +232,32 @@ class ReminderScheduler:
             Meeting.starts_at > now - RECAP_REACH,
         )
 
-    async def _recaps(self, now: datetime) -> list[Recap]:
-        recaps = []
-        for m in await asyncio.to_thread(self._recaps_due, now):
-            if text := recap_text(m, self._unsaved_totals(m.id)):
+    async def _recaps(self, now: datetime) -> tuple[list[Recap], bool]:
+        """The recaps to post now, and whether to look again soon."""
+        recaps, again = [], False
+        for meeting_id in await asyncio.to_thread(self._recaps_due, now):
+            unsaved_before = self._unsaved_totals(meeting_id)
+            m = await asyncio.to_thread(self._with_people, meeting_id)
+            unsaved = self._unsaved_totals(meeting_id)
+            if unsaved_before.keys() - unsaved.keys():
+                again = True  # someone was saved while we were reading, so `m` may miss their minutes
+            elif text := recap_text(m, unsaved):
                 recaps.append(Recap(m.id, text))
             else:
                 await asyncio.to_thread(self._set_recap_at, m.id, utcnow())  # nothing to post; don't look again
-        return recaps
+        return recaps, again
 
-    def _recaps_due(self, now: datetime) -> list[Meeting]:
+    def _recaps_due(self, now: datetime) -> list[int]:
         with self._db() as db:
             meetings = db.scalars(
-                self._without_recap(now)
-                .where(Meeting.starts_at < now)
-                .options(selectinload(Meeting.attendances).selectinload(Attendance.user))
-                .order_by(Meeting.starts_at)
+                self._without_recap(now).where(Meeting.starts_at < now).order_by(Meeting.starts_at)
             )
-            return [m for m in meetings if now - STALE < recap_due_at(m) <= now]
+            return [m.id for m in meetings if now - STALE < recap_due_at(m) <= now]
+
+    def _with_people(self, meeting_id: int) -> Meeting:
+        people = selectinload(Meeting.attendances).selectinload(Attendance.user)
+        with self._db() as db:
+            return db.scalars(select(Meeting).where(Meeting.id == meeting_id).options(people)).one()
 
     def _set_recap_at(self, meeting_id: int, at: datetime | None) -> bool:
         """Claim the recap (True if it was free), or release it with None."""
