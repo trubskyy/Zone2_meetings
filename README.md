@@ -1,6 +1,8 @@
-# Zone 2 Meeting
+# Rozomove
 
-**Talk while you move.** Take meetings while riding, walking or running at Zone 2, the easy, conversational intensity. It runs as a **Telegram Mini App** and as a **standalone web app**. Around it we're building **Zone 2 Club**, a community of hosted sessions on chosen topics.
+Working name since 2026-12-26; the repo and internal names still say Zone 2 Meeting.
+
+**Talk while you move.** Take meetings while riding, walking or running at Zone 2, the easy, conversational intensity. It runs as a **Telegram Mini App** and as a **standalone web app**. Around it we're building a community of hosted sessions on chosen topics.
 
 > If you can talk in full sentences but couldn't sing, you're probably in Zone 2. A meeting *is* a talk test.
 
@@ -10,7 +12,7 @@
 |---|---|
 | [docs/vision.md](docs/vision.md) | Product, audience, principles |
 | [docs/roadmap.md](docs/roadmap.md) | Phases with exit tests, current checklist |
-| [docs/architecture.md](docs/architecture.md) | Technical decisions, data model, live protocol |
+| [docs/architecture.md](docs/architecture.md) | How all the code works: decisions, each module, key flows, data model, API |
 | [docs/risks-and-safety.md](docs/risks-and-safety.md) | Safety, health-data privacy, risks |
 | [docs/deploy.md](docs/deploy.md) | Deploying: Fly.io, Neon, migrations, CI, BotFather |
 
@@ -23,6 +25,8 @@ Market, business model, positioning, community playbook, content and sales live 
 - Host and join public sessions, or private ones by invite link; audio uses a Telegram voice-chat link
 - A live room: your zone from a Bluetooth heart-rate strap (Chrome on desktop or Android) or from the talk test; others see your zone, not your BPM
 - A post-session summary with your minutes in Zone 2
+- Telegram reminders 15 minutes before a session you joined
+- Sign-up counts per channel, from `src_<name>` links
 - A bot: `/start` opens the Mini App, `/sessions` lists upcoming sessions
 
 ## Run it locally
@@ -70,3 +74,5 @@ backend/   FastAPI API, Telegram bot, tests
 web/       React + TypeScript Mini App / PWA
 docs/      product and technical docs
 ```
+
+For a guide to the code, file by file, see [docs/architecture.md](docs/architecture.md).

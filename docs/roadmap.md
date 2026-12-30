@@ -23,7 +23,7 @@ Run **Zone 2 Club** by hand. See the community playbook in the company repo ([`c
 - [x] Deploy: Fly.io with Neon Postgres, Fly app `zone2-club`
 - [x] Alembic migrations and CI (tests, migrations on Postgres, web build; optional deploy from `main`), see [deploy.md](deploy.md)
 - [x] Safety self-check at first sign-in (easy mode on any "yes"), explicit heart-rate consent with withdrawal and erasure, one-time outdoor notice, "zones are estimates" copy
-- [ ] Move to `app.rozomove.com` and `@RozomoveBot`: certificate, settings, BotFather domain and Mini App, Rozomove naming, `noindex`
+- [x] Move to `app.rozomove.com` and `@RozomoveBot`: certificate, settings, BotFather domain and Mini App, Rozomove naming, `noindex`
 - [ ] Test on a real iPhone and Android: sign-in, `?startapp=` link, live zone, talk test, and whether a Telegram voice chat keeps running while the Mini App is open
 - [ ] A week after the move: redirect `zone2-club.fly.dev` to `app.rozomove.com`, drop it from CORS, retire `@Qplaxf_bot`
 - [x] Bot reminders 15 min before a session you joined (still to check on a real phone)

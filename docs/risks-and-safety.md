@@ -14,6 +14,7 @@
 - **Zone, not BPM**, is shared by default (`share_bpm = false`).
 - **Teams:** employers see aggregate data only, never individual heart rate or attendance used for performance purposes. Put this in the Teams contract.
 - Keep raw heart-rate samples only as long as needed. Today we store per-session aggregates only.
+- **Channel of origin (built):** we store which link brought someone (`source`, such as "ig") at first sign-in. Reports show totals only. There are no ad or analytics pixels.
 - HIPAA generally applies to covered entities (healthcare providers and plans) and their business associates. Check this again if we ever sell to health plans or clinics.
 
 ## Product and market
