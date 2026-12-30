@@ -1,4 +1,5 @@
 """Telegram messages about sessions you joined: a reminder shortly before, or that the host cancelled.
+The same loop posts the recap of a public session in the group (app/recap.py).
 
 Runs inside the API process, not the bot: the API knows when a session is created, so it can sleep until the
 next reminder is due. Polling from the bot would keep Neon awake all month, beyond the free plan's compute hours.
@@ -7,17 +8,19 @@ next reminder is due. Polling from the bot would keep Neon awake all month, beyo
 import asyncio
 import logging
 import math
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from sqlalchemy import and_, func, or_, select, update
-from sqlalchemy.orm import sessionmaker
-from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, WebAppInfo
+from sqlalchemy.orm import selectinload, sessionmaker
+from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, WebAppInfo
 from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, TelegramError, TimedOut
 
 from app.db import utcnow
-from app.models import Attendance, Meeting, User
+from app.links import app_link
+from app.models import Attendance, Meeting, User, Visibility
+from app.recap import GRACE, STALE, Recap, recap_due_at, recap_text
 
 log = logging.getLogger(__name__)
 
@@ -25,6 +28,8 @@ LEAD = timedelta(minutes=15)
 RETRY_S = 30.0
 # Look again now and then even if nothing is due, in case a session was added outside the API.
 MAX_SLEEP_S = 6 * 3600.0
+# A recap can still be ahead of a session that started this long ago (4 hours is the longest session).
+RECAP_REACH = timedelta(hours=4) + GRACE + STALE
 
 
 @dataclass(frozen=True)
@@ -59,11 +64,24 @@ def notice_button(web_app_url: str, n: Notice) -> InlineKeyboardMarkup:
 
 
 class ReminderScheduler:
-    def __init__(self, db: sessionmaker, token: str, web_app_url: str, make_bot: Callable[[str], Bot] = Bot):
+    def __init__(
+        self,
+        db: sessionmaker,
+        token: str,
+        web_app_url: str,
+        make_bot: Callable[[str], Bot] = Bot,
+        *,
+        group_chat_id: int = 0,
+        app_short_name: str = "",
+        unsaved_totals: Callable[[int], dict[int, tuple[float, float]]] = lambda meeting_id: {},
+    ):
         self._db = db
         self._token = token
         self._web_app_url = web_app_url
         self._make_bot = make_bot
+        self._group_chat_id = group_chat_id
+        self._app_short_name = app_short_name
+        self._unsaved_totals = unsaved_totals
         self._wake = asyncio.Event()
 
     def wake(self) -> None:
@@ -91,11 +109,14 @@ class ReminderScheduler:
         """Send what is due and return the seconds until the next look."""
         now = utcnow()
         due = await asyncio.to_thread(self._due, now)
+        recaps = await self._recaps(now) if self._group_chat_id else []
         retry = False
-        if due:
+        if due or recaps:
             async with self._make_bot(self._token) as bot:
                 for n in due:
                     retry |= not await self._send(bot, n)
+                for r in recaps:
+                    retry |= not await self._post(bot, r)
         return RETRY_S if retry else await asyncio.to_thread(self._next_delay, now)
 
     async def _send(self, bot: Bot, n: Notice) -> bool:
@@ -103,19 +124,48 @@ class ReminderScheduler:
         # Claimed before sending, so a restart or an overlapping deploy can't send it twice.
         if not await asyncio.to_thread(self._claim, n):
             return True
-        try:
-            await bot.send_message(
+        sent = await self._deliver(
+            f"Message for attendance {n.attendance_id}",
+            bot.send_message(
                 n.telegram_id, notice_text(n, utcnow()), reply_markup=notice_button(self._web_app_url, n)
-            )
+            ),
+        )
+        if not sent:
+            await asyncio.to_thread(self._release, n)
+        return sent
+
+    async def _post(self, bot: Bot, r: Recap) -> bool:
+        """Post a recap in the group. False if it should be tried again."""
+        if not await asyncio.to_thread(self._set_recap_at, r.meeting_id, utcnow()):
+            return True
+        # A plain link: Telegram rejects Mini App buttons in groups.
+        button = InlineKeyboardButton("Join the next one", url=app_link(bot.username, self._app_short_name))
+        sent = await self._deliver(
+            f"Recap of session {r.meeting_id}",
+            bot.send_message(
+                self._group_chat_id,
+                r.text,
+                reply_markup=InlineKeyboardMarkup([[button]]),
+                link_preview_options=LinkPreviewOptions(is_disabled=True),
+            ),
+        )
+        if not sent:
+            await asyncio.to_thread(self._set_recap_at, r.meeting_id, None)
+        return sent
+
+    @staticmethod
+    async def _deliver(what: str, sending: Awaitable) -> bool:
+        """False if Telegram didn't take it and it's worth trying again."""
+        try:
+            await sending
         except (Forbidden, BadRequest, TimedOut) as e:
             # Forbidden: they never allowed the bot to write, or blocked it. TimedOut: it may have arrived.
-            log.warning("Message for attendance %s not delivered: %s", n.attendance_id, type(e).__name__)
+            log.warning("%s not delivered: %s", what, type(e).__name__)
         except (NetworkError, RetryAfter) as e:
-            log.warning("Message for attendance %s will be retried: %s", n.attendance_id, type(e).__name__)
-            await asyncio.to_thread(self._release, n)
+            log.warning("%s will be retried: %s", what, type(e).__name__)
             return False
         except TelegramError as e:
-            log.warning("Message for attendance %s failed: %s", n.attendance_id, type(e).__name__)
+            log.warning("%s failed: %s", what, type(e).__name__)
         return True
 
     def _due(self, now: datetime) -> list[Notice]:
@@ -167,9 +217,50 @@ class ReminderScheduler:
                     Meeting.starts_at > looked_at + LEAD, Meeting.cancelled_at.is_(None)
                 )
             )
-        if starts_at is None:
+            due = [starts_at - LEAD] if starts_at else []
+            if self._group_chat_id:
+                due += [at for m in db.scalars(self._without_recap(looked_at)) if (at := recap_due_at(m)) > looked_at]
+        if not due:
             return MAX_SLEEP_S
-        return min(max((starts_at - LEAD - utcnow()).total_seconds(), 0.0), MAX_SLEEP_S)
+        return min(max((min(due) - utcnow()).total_seconds(), 0.0), MAX_SLEEP_S)
+
+    @staticmethod
+    def _without_recap(now: datetime):
+        return select(Meeting).where(
+            Meeting.visibility == Visibility.public,
+            Meeting.cancelled_at.is_(None),
+            Meeting.recap_at.is_(None),
+            Meeting.starts_at > now - RECAP_REACH,
+        )
+
+    async def _recaps(self, now: datetime) -> list[Recap]:
+        recaps = []
+        for m in await asyncio.to_thread(self._recaps_due, now):
+            if text := recap_text(m, self._unsaved_totals(m.id)):
+                recaps.append(Recap(m.id, text))
+            else:
+                await asyncio.to_thread(self._set_recap_at, m.id, utcnow())  # nothing to post; don't look again
+        return recaps
+
+    def _recaps_due(self, now: datetime) -> list[Meeting]:
+        with self._db() as db:
+            meetings = db.scalars(
+                self._without_recap(now)
+                .where(Meeting.starts_at < now)
+                .options(selectinload(Meeting.attendances).selectinload(Attendance.user))
+                .order_by(Meeting.starts_at)
+            )
+            return [m for m in meetings if now - STALE < recap_due_at(m) <= now]
+
+    def _set_recap_at(self, meeting_id: int, at: datetime | None) -> bool:
+        """Claim the recap (True if it was free), or release it with None."""
+        change = update(Meeting).where(Meeting.id == meeting_id).values(recap_at=at)
+        if at is not None:
+            change = change.where(Meeting.recap_at.is_(None))
+        with self._db() as db:
+            changed = db.execute(change)
+            db.commit()
+            return changed.rowcount == 1
 
     def _claim(self, n: Notice) -> bool:
         column = _sent_column(n)

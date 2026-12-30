@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     # Link to the community's Telegram group: in the /start reply, and the default voice chat of public sessions.
     # A public group can use https://t.me/<name>?videochat, which opens its voice chat directly.
     group_url: str = ""
+    # Numeric id of that group, for the recap after a public session; send /chatid there to see it. 0: no recaps.
+    group_chat_id: int = 0
     # Mini App short name from BotFather (/newapp). The bot links to t.me/<bot>/<name> in groups.
     telegram_app_short_name: str = ""
     web_app_url: str = "http://localhost:5173"

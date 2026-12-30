@@ -241,14 +241,14 @@ GROUP = "https://t.me/+communityInvite"
 )
 def test_voice_chat_defaults_to_the_community_group(client, login, settings, body, expected):
     settings.group_url = GROUP
-    assert client.get("/api/config").json() == {"community_group": True}
+    assert client.get("/api/config").json()["community_group"] is True
     h, _, _ = login("Host")
     assert _create(client, h, **body)["voice_link"] == expected
 
 
 def test_no_voice_chat_when_no_community_group_is_set(client, login, settings):
     settings.group_url = ""
-    assert client.get("/api/config").json() == {"community_group": False}
+    assert client.get("/api/config").json()["community_group"] is False
     h, _, _ = login("Host")
     assert _create(client, h)["voice_link"] is None
 

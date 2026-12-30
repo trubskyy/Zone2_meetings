@@ -33,6 +33,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
   const [sensor, setSensor] = useState<HeartRateConnection | null>(null)
   const [myBpm, setMyBpm] = useState<number | null>(null)
   const [sensorError, setSensorError] = useState<string | null>(null)
+  const [groupRecap, setGroupRecap] = useState(false)
   const sensorRef = useRef<HeartRateConnection | null>(null)
 
   useEffect(() => {
@@ -42,6 +43,10 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
       if (Date.parse(m.starts_at) - Date.now() > 15 * 60_000) allowReminders()
     }, () => go({ name: 'list' }))
   }, [id, go])
+
+  useEffect(() => {
+    api.config().then((c) => setGroupRecap(c.group_recap), () => {})
+  }, [])
 
   useEffect(() => () => sensorRef.current?.disconnect(), [])
 
@@ -225,6 +230,13 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
       <button onClick={finish}>Finish session</button>
       <ExitSession meeting={meeting} isHost={meeting.host.id === me.id} tracking={zone !== null}
         onExit={() => { sensorRef.current?.disconnect(); go({ name: 'list' }) }} />
+      {groupRecap && meeting.visibility === 'public' && (
+        <p className="muted small">
+          Afterwards, the Rozomove group gets a short recap: {me.name_in_recap ? 'first names' : 'first names (not yours)'}{' '}
+          and everyone's Zone 2 minutes added together.{' '}
+          <button className="link inline small" onClick={() => go({ name: 'profile' })}>Change this in your profile</button>
+        </p>
+      )}
       <p className="muted small">{NOT_MEDICAL}</p>
     </section>
   )

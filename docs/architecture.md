@@ -71,6 +71,8 @@ backend/
     zones.py        heart-rate zone maths, no I/O
     consent.py      heart-rate consent rules
     reminders.py    Telegram messages: reminders 15 minutes before, and cancelled sessions
+    recap.py        text of the group's recap after a public session
+    links.py        links into Telegram
     sources.py      which channel brought people: src_<name> links and the report
     bot.py          the Telegram bot
     migrate.py      brings the database schema up to date on deploy
@@ -172,6 +174,15 @@ The same loop tells people that a session was cancelled. Cancelling calls `wake(
 
 It sleeps instead of polling so that the Neon database can suspend when nobody uses it.
 
+### Group recap: `recap.py`
+
+10 minutes after a public session's planned end, the same loop posts a recap in the Telegram group, if `Z2_GROUP_CHAT_ID` is set. `Meeting.recap_at` is claimed before posting.
+
+- It names people who took part for at least a minute, by first name. People who turned off `name_in_recap` are only counted.
+- It shows the group's total Zone 2 minutes, never one person's. With fewer than two people the total would be personal, so nothing is posted.
+- Minutes of people still in the room aren't saved yet, so they are read from `LiveHub.unsaved_totals`.
+- A recap more than 3 hours late, for example after an outage, is dropped.
+
 ### Sources: `sources.py`
 
 Links can carry `src_<name>`, for example `?startapp=src_ig`. The web app sends the payload when signing in, and the server stores the name only when it creates the user. `python -m app.sources` prints totals per source. The links are in [deploy.md](deploy.md#which-channel-brings-people).
@@ -241,8 +252,8 @@ One `User` hosts many `Meeting`s. An `Attendance` links one user to one meeting,
 
 | Table | Fields |
 |---|---|
-| **User** | Identity: `telegram_id`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`<br/>`source` (from the link at first sign-in), `created_at` |
-| **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `cancelled_at`, `created_at` |
+| **User** | Identity: `telegram_id`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Group recap: `name_in_recap`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`<br/>`source` (from the link at first sign-in), `created_at` |
+| **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `cancelled_at`, `recap_at`, `created_at` |
 | **Attendance** | `meeting_id`, `user_id`, `joined_at`, `left_at`, `reminded_at`, `cancel_told_at`, `samples` (heart-rate readings counted), `avg_hr`, `tracked_seconds`, `zone2_seconds` |
 
 All times are stored as UTC without a time zone (`db.utcnow()`), because SQLite drops it. The API sends them with a `Z`, and the web app shows local time.
@@ -264,7 +275,7 @@ Everything is under `/api`. All routes need the token except sign-in, `/health` 
 | `POST /meetings/{id}/cancel` | Cancel your own session before it starts |
 | `GET /meetings/{id}/summary` | Everyone's totals |
 | `WS /meetings/{id}/live?token=` | Live room, see below |
-| `GET /health`, `GET /config` | Health check; whether a community group is set |
+| `GET /health`, `GET /config` | Health check; whether a community group and its recap are set |
 
 ## Live protocol
 
@@ -295,10 +306,11 @@ The server closes the socket with **4401** (not signed in), **4403** (hasn't joi
 1. **Others see the zone, not BPM,** unless the person turned on `share_bpm`. Enforced in `LiveParticipant.public_state()` and `meeting_summary()`.
 2. **No heart rate without consent.** New code that touches it uses `has_hr_consent`, `consented_profile` or `shares_hr`.
 3. **Raw heart-rate readings are never saved,** and self-check answers never leave the device.
-4. **One machine per process.** Live rooms are in memory, and Telegram allows one poller per bot token.
-5. **Nothing polls the database when idle.** An always-awake Neon runs past the free plan's compute hours.
-6. **Never log the bot token.** Telegram error messages and request URLs can contain it.
-7. **The previous release must work with a new migration,** because it is still running while the migration is applied.
+4. **The group never sees one person's minutes,** only the total of two or more people.
+5. **One machine per process.** Live rooms are in memory, and Telegram allows one poller per bot token.
+6. **Nothing polls the database when idle.** An always-awake Neon runs past the free plan's compute hours.
+7. **Never log the bot token.** Telegram error messages and request URLs can contain it.
+8. **The previous release must work with a new migration,** because it is still running while the migration is applied.
 
 ## Tests
 
@@ -311,6 +323,7 @@ The server closes the socket with **4401** (not signed in), **4403** (hasn't joi
 | `test_telegram_auth.py` | Telegram signatures and sign-in |
 | `test_zones.py` | Zone maths |
 | `test_reminders.py` | Who is reminded or told of a cancellation, retries, sleeping and waking |
+| `test_recap.py` | What the group recap says, when it is posted, and its privacy |
 | `test_sources.py` | `src_` links and the report |
 | `test_bot.py` | Bot replies and buttons |
 | `test_deploy.py` | Migrations match the models; serving the web app |

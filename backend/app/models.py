@@ -1,7 +1,7 @@
 import enum
 from datetime import datetime
 
-from sqlalchemy import BigInteger, ForeignKey, String, UniqueConstraint, false
+from sqlalchemy import BigInteger, ForeignKey, String, UniqueConstraint, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, utcnow
@@ -36,6 +36,8 @@ class User(Base):
     zone2_low: Mapped[int | None]
     zone2_high: Mapped[int | None]
     share_bpm: Mapped[bool] = mapped_column(default=False)
+    # Off: the group's session recap counts them without their name (app/recap.py).
+    name_in_recap: Mapped[bool] = mapped_column(default=True, server_default=true())
 
     # Safety and consent (see app/consent.py and docs/risks-and-safety.md).
     # The self-check answers never leave the device; only the outcome is stored.
@@ -68,6 +70,8 @@ class Meeting(Base):
     voice_link: Mapped[str | None] = mapped_column(String(512))
     # The host called it off. The row stays, so people who joined can be told and still see it.
     cancelled_at: Mapped[datetime | None]
+    # Set when the recap is posted in the group, or skipped.
+    recap_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
     host: Mapped[User] = relationship()

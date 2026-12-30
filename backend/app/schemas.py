@@ -65,6 +65,7 @@ class UserOut(UserPublic):
     zone2_low: int | None = None
     zone2_high: int | None = None
     share_bpm: bool = False
+    name_in_recap: bool = True
     zones: dict | None = None
     safety_check_at: UtcDatetime | None = None
     easy_mode: bool = False
@@ -90,6 +91,7 @@ class UserUpdate(BaseModel):
     zone2_low: int | None = Field(None, ge=60, le=200)
     zone2_high: int | None = Field(None, ge=60, le=210)
     share_bpm: bool | None = None
+    name_in_recap: bool = True
 
     @model_validator(mode="after")
     def _zone2_order(self):

@@ -49,7 +49,12 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.sessionmaker = make_sessionmaker(settings.database_url)
     app.state.hub = LiveHub()
     app.state.reminders = ReminderScheduler(
-        app.state.sessionmaker, settings.telegram_bot_token, settings.web_app_url
+        app.state.sessionmaker,
+        settings.telegram_bot_token,
+        settings.web_app_url,
+        group_chat_id=settings.group_chat_id,
+        app_short_name=settings.telegram_app_short_name,
+        unsaved_totals=app.state.hub.unsaved_totals,
     )
 
     app.add_middleware(
@@ -68,7 +73,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @api.get("/config")
     def config():
         # What the web app needs to know about this deployment. Public, so no links or secrets.
-        return {"community_group": bool(settings.group_url)}
+        return {"community_group": bool(settings.group_url), "group_recap": bool(settings.group_chat_id)}
 
     for module in (auth, users, meetings, live):
         api.include_router(module.router)

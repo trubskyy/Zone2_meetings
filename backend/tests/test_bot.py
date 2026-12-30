@@ -126,3 +126,12 @@ def test_sessions_leaves_out_cancelled_ones(monkeypatch, tmp_path):
     asyncio.run(handler.callback(update, None))
     text = message.reply_text.call_args.args[0]
     assert "Easy Hour" in text and "Coffee Ride" not in text
+
+
+def test_chatid_shows_the_groups_id(monkeypatch, tmp_path):
+    settings = Settings(_env_file=None, telegram_bot_token="1:new", database_url=f"sqlite:///{tmp_path}/bot.db")
+    monkeypatch.setattr(bot, "get_settings", lambda: settings)
+    [handler] = [h for h in bot.build_application().handlers[0] if "chatid" in h.commands]
+    message = SimpleNamespace(reply_text=AsyncMock())
+    asyncio.run(handler.callback(SimpleNamespace(effective_message=message, effective_chat=SimpleNamespace(id=-1007)), None))
+    assert "-1007" in message.reply_text.call_args.args[0]

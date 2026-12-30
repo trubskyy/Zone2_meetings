@@ -111,6 +111,10 @@ class LiveHub:
         room = self.rooms.get(meeting_id, {})
         return {"type": "state", "participants": [p.public_state() for p in room.values()]}
 
+    def unsaved_totals(self, meeting_id: int) -> dict[int, tuple[float, float]]:
+        """Seconds (tracked, in Zone 2) of people still in the room; saved only when they leave."""
+        return {p.user_id: (p.tracked_s, p.zone2_s) for p in self.rooms.get(meeting_id, {}).values()}
+
     async def announce_cancelled(self, meeting_id: int) -> None:
         """Tell everyone in the room that the host cancelled. The web app then closes its connection."""
         await self._send_all(meeting_id, {"type": "cancelled"})
