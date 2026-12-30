@@ -28,6 +28,7 @@ Run **Zone 2 Club** by hand. See the community playbook in the company repo ([`c
 - [ ] A week after the move: redirect `zone2-club.fly.dev` to `app.rozomove.com`, drop it from CORS, retire `@Qplaxf_bot`
 - [x] Bot reminders 15 min before a session you joined (still to check on a real phone)
 - [x] Leave a session before it starts, which also cancels its reminder
+- [x] Cancel a session you host: everyone who joined is told on Telegram
 - [x] Join attribution: a link's `src_<name>` is stored at first sign-in, see [deploy.md](deploy.md)
 - [ ] Streaks and a weekly "Zone 2 minutes" recap message
 - [ ] Session recap in the group: who rode, total Zone 2 minutes

@@ -31,6 +31,7 @@ def meeting_out(m: Meeting, viewer: User) -> MeetingOut:
         voice_link=m.voice_link,
         attendee_count=len(m.attendances),
         joined=any(a.user_id == viewer.id for a in m.attendances),
+        cancelled=m.cancelled_at is not None,
         invite_code=m.invite_code if m.host_id == viewer.id else None,
     )
 
@@ -70,6 +71,8 @@ def list_meetings(
         .order_by(Meeting.starts_at)
     )
     mine_clause = or_(Meeting.host_id == user.id, Meeting.id.in_(joined_ids))
+    # A cancelled session stays visible to people who joined: the Telegram message may not have reached them.
+    q = q.where(or_(Meeting.cancelled_at.is_(None), Meeting.id.in_(joined_ids)))
     q = q.where(mine_clause) if mine else q.where(or_(Meeting.visibility == Visibility.public, mine_clause))
     meetings = [m for m in db.scalars(q) if m.starts_at + timedelta(minutes=m.duration_min) > now]
     return [meeting_out(m, user) for m in meetings]
@@ -129,6 +132,8 @@ def join_meeting(meeting_id: int, body: JoinIn, user: User = Depends(current_use
     m = load_meeting(db, meeting_id)
     if not _can_see(m, user, body.invite_code):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "meeting not found")
+    if m.cancelled_at is not None:
+        raise HTTPException(status.HTTP_410_GONE, "This session was cancelled by its host.")
     if not any(a.user_id == user.id for a in m.attendances):
         m.attendances.append(Attendance(user_id=user.id))
         db.commit()
@@ -146,6 +151,26 @@ def leave_meeting(meeting_id: int, user: User = Depends(current_user), db: Sessi
     else:
         att.left_at = utcnow()
     db.commit()
+
+
+@router.post("/{meeting_id}/cancel", response_model=MeetingOut)
+def cancel_meeting(
+    meeting_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
+    m = load_meeting(db, meeting_id)
+    if not _can_see(m, user):
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "meeting not found")
+    if m.host_id != user.id:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only the host can cancel a session.")
+    if m.cancelled_at is None:
+        if m.starts_at <= utcnow():
+            raise HTTPException(status.HTTP_409_CONFLICT, "This session has already started.")
+        m.cancelled_at = utcnow()
+        db.commit()
+        # Tells everyone who joined on Telegram (app/reminders.py), and whoever is in the live room already.
+        from_thread.run_sync(request.app.state.reminders.wake)
+        from_thread.run(request.app.state.hub.announce_cancelled, m.id)
+    return meeting_out(m, user)
 
 
 @router.get("/{meeting_id}/summary", response_model=MeetingSummary)

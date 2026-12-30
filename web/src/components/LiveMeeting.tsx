@@ -1,13 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { connectHeartRate, heartRateSupported, type HeartRateConnection } from '../heartRate'
-import { allowReminders, forgetInvite, haptic, openLink } from '../telegram'
+import { allowReminders, haptic, openLink } from '../telegram'
 import type { Effort, Meeting, User } from '../types'
 import type { View } from '../App'
 import { useLive } from '../useLive'
 import { ACTIVITY_LABEL, EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
 import Avatar from './Avatar'
-import { isLiveNow } from './MeetingList'
+import ExitSession from './ExitSession'
 import ZoneBars from './ZoneBars'
 import { NOT_MEDICAL, OUTDOOR_NOTICE } from '../consentText'
 
@@ -17,7 +17,7 @@ const MAYBE_OUTDOOR = new Set(['walk', 'run', 'bike', 'any'])
 // Telegram invite links open the group itself; only public groups can link straight to the voice chat.
 const GROUP_INVITE = /^https:\/\/t\.me\/(\+|joinchat\/)/i
 
-const STATUS_LABEL = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting', closed: 'Disconnected' }
+const STATUS_LABEL = { connecting: 'Connecting', live: 'Live', reconnecting: 'Reconnecting', closed: 'Disconnected', cancelled: 'Cancelled' }
 
 interface Props {
   id: number
@@ -33,8 +33,6 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
   const [sensor, setSensor] = useState<HeartRateConnection | null>(null)
   const [myBpm, setMyBpm] = useState<number | null>(null)
   const [sensorError, setSensorError] = useState<string | null>(null)
-  const [confirmLeave, setConfirmLeave] = useState(false)
-  const [leaveError, setLeaveError] = useState<string | null>(null)
   const sensorRef = useRef<HeartRateConnection | null>(null)
 
   useEffect(() => {
@@ -89,25 +87,25 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
     go({ name: 'summary', id })
   }
 
-  const giveUpPlace = async () => {
-    setLeaveError(null)
-    try {
-      await api.leave(id)
-      forgetInvite(id)
-      sensorRef.current?.disconnect()
-      go({ name: 'list' })
-    } catch (e) {
-      setLeaveError((e as Error).message)
-    }
-  }
-
   const ackOutdoor = () => {
     api.outdoorNoticeSeen().then(onMe, () => onMe({ ...me, outdoor_notice_at: new Date().toISOString() }))
   }
 
+  const cancelled = status === 'cancelled' || Boolean(meeting?.cancelled)
+  useEffect(() => {
+    if (cancelled) sensorRef.current?.disconnect()
+  }, [cancelled])
+
   if (!meeting) return <p className="muted">Loading…</p>
-  // Not the host: the session would be left without one.
-  const canLeave = meeting.host.id !== me.id && Date.parse(meeting.starts_at) > Date.now()
+  if (cancelled)
+    return (
+      <section className="stack">
+        <h2>{meeting.title}</h2>
+        <p className="notice" role="alert">This session was cancelled by its host.</p>
+        <button className="primary" onClick={() => go({ name: 'list' })}>See other sessions</button>
+      </section>
+    )
+
   const showOutdoor = !me.outdoor_notice_at && MAYBE_OUTDOOR.has(meeting.activity)
 
   const zone = self?.zone ?? null
@@ -225,22 +223,8 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
       </div>
 
       <button onClick={finish}>Finish session</button>
-      {canLeave && (confirmLeave ? (
-        <div className="notice stack-sm">
-          <p className="small">
-            Give up your place? You won't get a reminder.{' '}
-            {meeting.visibility === 'private' ? 'To come back, you need the invite link.' : 'You can join again any time.'}
-            {(zone !== null || isLiveNow(meeting)) && ' Minutes from before the start are deleted; Finish session keeps them.'}
-          </p>
-          {leaveError && <p className="error small">{leaveError}</p>}
-          <div className="row">
-            <button onClick={() => setConfirmLeave(false)}>Stay</button>
-            <button className="danger" onClick={() => void giveUpPlace()}>Leave</button>
-          </div>
-        </div>
-      ) : (
-        <button onClick={() => setConfirmLeave(true)}>Can't make it? Leave session</button>
-      ))}
+      <ExitSession meeting={meeting} isHost={meeting.host.id === me.id} tracking={zone !== null}
+        onExit={() => { sensorRef.current?.disconnect(); go({ name: 'list' }) }} />
       <p className="muted small">{NOT_MEDICAL}</p>
     </section>
   )

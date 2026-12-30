@@ -1,6 +1,7 @@
 """Bot texts and the retired bot. Nothing here talks to Telegram."""
 
 import asyncio
+from datetime import timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
@@ -9,6 +10,8 @@ from telegram.error import InvalidToken
 
 from app import bot
 from app.config import Settings
+from app.db import make_sessionmaker, utcnow
+from app.models import Meeting, User
 
 
 def test_profile_texts_fit_telegram_limits():
@@ -106,3 +109,20 @@ def test_start_hands_the_source_to_the_app(monkeypatch, tmp_path, payload, query
     asyncio.run(handler.callback(update, SimpleNamespace(args=[payload])))
     [[button]] = message.reply_text.call_args.kwargs["reply_markup"].inline_keyboard
     assert button.web_app.url == "https://app.example" + query
+
+
+def test_sessions_leaves_out_cancelled_ones(monkeypatch, tmp_path):
+    url = f"sqlite:///{tmp_path}/bot.db"
+    with make_sessionmaker(url)() as db:
+        host, soon = User(telegram_id=1, display_name="Ana"), utcnow() + timedelta(hours=1)
+        db.add(Meeting(title="Easy Hour", host=host, starts_at=soon))
+        db.add(Meeting(title="Coffee Ride", host=host, starts_at=soon, cancelled_at=utcnow()))
+        db.commit()
+    settings = Settings(_env_file=None, telegram_bot_token="1:new", database_url=url)
+    monkeypatch.setattr(bot, "get_settings", lambda: settings)
+    [handler] = [h for h in bot.build_application().handlers[0] if "sessions" in h.commands]
+    message = SimpleNamespace(reply_text=AsyncMock())
+    update = SimpleNamespace(effective_message=message, effective_chat=SimpleNamespace(type="private"))
+    asyncio.run(handler.callback(update, None))
+    text = message.reply_text.call_args.args[0]
+    assert "Easy Hour" in text and "Coffee Ride" not in text

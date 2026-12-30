@@ -91,6 +91,49 @@ def test_not_reminded(db, scheduler, telegram, minutes, telegram_id, joined_befo
     assert telegram.sent == []
 
 
+def cancel(db, m):
+    m.cancelled_at = utcnow()
+    db.commit()
+
+
+@pytest.mark.parametrize("minutes", [600, 10, -1])
+def test_guests_are_told_once_when_a_session_is_cancelled(db, scheduler, telegram, minutes):
+    m = session_in(db, minutes, (1, 2, -3), joined_before=1)
+    cancel(db, m)
+    assert run(scheduler) == MAX_SLEEP_S  # and doesn't wait for its reminder
+    run(scheduler)
+    [(who, text, url)] = telegram.sent
+    assert who == 2 and url == "https://app.example/"
+    assert text == f"Cancelled by the host: Easy Hour, {m.starts_at:%a %d %b %H:%M} UTC."
+
+
+def test_cancellation_is_retried_and_reaches_people_already_reminded(db, scheduler, telegram):
+    m = session_in(db, 10, (1, 2))
+    run(scheduler)
+    telegram.sent.clear()
+    cancel(db, m)
+    telegram.errors[2] = [NetworkError("down")]
+    assert run(scheduler) == RETRY_S
+    run(scheduler)
+    assert [s[0] for s in telegram.sent] == [2] and "Cancelled" in telegram.sent[0][1]
+
+
+def test_no_reminder_if_cancelled_while_sending(db, scheduler, telegram, monkeypatch):
+    m = session_in(db, 10, (1, 2))
+    send = telegram.send_message
+
+    async def send_then_cancel(*args, **kwargs):
+        await send(*args, **kwargs)
+        if m.cancelled_at is None:
+            cancel(db, m)
+
+    monkeypatch.setattr(telegram, "send_message", send_then_cancel)
+    run(scheduler)
+    assert [s[0] for s in telegram.sent] == [1]
+    run(scheduler)
+    assert telegram.sent[1][0] == 2 and "Cancelled" in telegram.sent[1][1]
+
+
 def test_says_the_minutes_really_left_after_a_restart(db, scheduler, telegram):
     session_in(db, 0.5)
     run(scheduler)

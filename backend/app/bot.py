@@ -87,7 +87,11 @@ def build_application() -> Application:
         with sessionmaker() as db:
             upcoming = db.scalars(
                 select(Meeting)
-                .where(Meeting.visibility == Visibility.public, Meeting.starts_at >= now - timedelta(minutes=30))
+                .where(
+                    Meeting.visibility == Visibility.public,
+                    Meeting.cancelled_at.is_(None),
+                    Meeting.starts_at >= now - timedelta(minutes=30),
+                )
                 .order_by(Meeting.starts_at)
                 .limit(10)
             ).all()

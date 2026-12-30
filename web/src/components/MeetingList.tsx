@@ -37,9 +37,15 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
 
   const join = async (m: Meeting) => {
     haptic()
-    const updated = await api.join(m.id)
-    setMeetings((ms) => ms?.map((x) => (x.id === m.id ? updated : x)) ?? null)
-    allowReminders()
+    setError(null)
+    try {
+      const updated = await api.join(m.id)
+      setMeetings((ms) => ms?.map((x) => (x.id === m.id ? updated : x)) ?? null)
+      allowReminders()
+    } catch (e) {
+      setError((e as Error).message)
+      api.meetings(mine).then(setMeetings, () => {}) // it may have been cancelled since the list loaded
+    }
   }
 
   return (
@@ -72,13 +78,14 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
       )}
 
       {meetings?.map((m) => {
-        const live = isLiveNow(m)
+        const live = !m.cancelled && isLiveNow(m)
         return (
           <article key={m.id} className={`card session ${live ? 'now' : ''}`}>
             <div className="row">
               <span className="when">{when(m.starts_at)}</span>
               <span className="pills">
                 {m.visibility === 'private' && <span className="pill">Private</span>}
+                {m.cancelled && <span className="pill">Cancelled</span>}
                 {live && <span className="pill live">Live now</span>}
               </span>
             </div>
@@ -90,9 +97,9 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
             <div className="row foot">
               <span className="small grow">
                 Hosted by {m.host.display_name}
-                <span className="muted block">{m.attendee_count} going</span>
+                {!m.cancelled && <span className="muted block">{m.attendee_count} going</span>}
               </span>
-              {m.joined ? (
+              {m.cancelled ? null : m.joined ? (
                 <button className={`compact ${live ? 'primary' : ''}`} onClick={() => go({ name: 'live', id: m.id })}>
                   {live ? 'Enter' : 'Open'}
                 </button>

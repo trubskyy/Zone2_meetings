@@ -83,6 +83,8 @@ export const api = {
     request<Meeting>('GET', `/meetings/${id}${inviteCode ? `?invite_code=${encodeURIComponent(inviteCode)}` : ''}`),
   createMeeting: (body: MeetingCreate) => request<Meeting>('POST', '/meetings', body),
   join: (id: number, invite_code?: string) => request<Meeting>('POST', `/meetings/${id}/join`, { invite_code }),
+  /** Host only, before the start. Everyone who joined is told on Telegram. */
+  cancel: (id: number) => request<Meeting>('POST', `/meetings/${id}/cancel`),
   leave: (id: number) => request<void>('POST', `/meetings/${id}/leave`),
   summary: (id: number) => request<MeetingSummary>('GET', `/meetings/${id}/summary`),
 }

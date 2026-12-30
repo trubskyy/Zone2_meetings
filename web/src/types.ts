@@ -43,6 +43,7 @@ export interface Meeting {
   voice_link: string | null
   attendee_count: number
   joined: boolean
+  cancelled: boolean
   invite_code: string | null
 }
 

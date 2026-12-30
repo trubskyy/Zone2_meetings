@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, getToken } from './api'
+import { api, ApiError, getToken } from './api'
 import { initData, inTelegram, setBackButton, startParam } from './telegram'
 import type { User } from './types'
 import Login from './components/Login'
@@ -39,8 +39,9 @@ export default function App() {
       try {
         await api.join(invite.id, invite.code)
         setView({ name: 'live', id: invite.id })
-      } catch {
-        setError('That invite link is invalid or has expired.')
+      } catch (e) {
+        const cancelled = e instanceof ApiError && e.status === 410
+        setError(cancelled ? e.message : 'That invite link is invalid or has expired.')
       }
     }
   }, [])

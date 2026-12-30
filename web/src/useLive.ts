@@ -6,8 +6,9 @@ const SEND_EVERY_MS = 3000
 const HR_STALE_MS = 10000
 // Close codes from backend/app/api/live.py — don't retry these.
 const FATAL_CLOSE = new Set([4401, 4403])
+const CLOSE_CANCELLED = 4410
 
-type Status = 'connecting' | 'live' | 'reconnecting' | 'closed'
+type Status = 'connecting' | 'live' | 'reconnecting' | 'closed' | 'cancelled'
 
 /**
  * Connects to a meeting's live room. Readings are re-sent every few seconds even when unchanged,
@@ -49,9 +50,19 @@ export function useLive(meetingId: number) {
       socket.onmessage = (e) => {
         const msg = JSON.parse(e.data)
         if (msg.type === 'state') setParticipants(msg.participants)
+        if (msg.type === 'cancelled') {
+          stopped = true
+          setStatus('cancelled')
+          socket.close()
+        }
       }
       socket.onclose = (e) => {
-        if (stopped || FATAL_CLOSE.has(e.code)) {
+        if (stopped) return // we closed it ourselves
+        if (e.code === CLOSE_CANCELLED) {
+          setStatus('cancelled')
+          return
+        }
+        if (FATAL_CLOSE.has(e.code)) {
           setStatus('closed')
           return
         }
