@@ -32,6 +32,8 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
   const [sensor, setSensor] = useState<HeartRateConnection | null>(null)
   const [myBpm, setMyBpm] = useState<number | null>(null)
   const [sensorError, setSensorError] = useState<string | null>(null)
+  const [confirmLeave, setConfirmLeave] = useState(false)
+  const [leaveError, setLeaveError] = useState<string | null>(null)
   const sensorRef = useRef<HeartRateConnection | null>(null)
 
   useEffect(() => {
@@ -81,9 +83,20 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
     setEffort(level)
   }
 
-  const leave = () => {
+  const finish = () => {
     sensorRef.current?.disconnect()
     go({ name: 'summary', id })
+  }
+
+  const giveUpPlace = async () => {
+    setLeaveError(null)
+    try {
+      await api.leave(id)
+      sensorRef.current?.disconnect()
+      go({ name: 'list' })
+    } catch (e) {
+      setLeaveError((e as Error).message)
+    }
   }
 
   const ackOutdoor = () => {
@@ -91,6 +104,8 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
   }
 
   if (!meeting) return <p className="muted">Loading…</p>
+  // Not the host: the session would be left without one.
+  const canLeave = meeting.host.id !== me.id && Date.parse(meeting.starts_at) > Date.now()
   const showOutdoor = !me.outdoor_notice_at && MAYBE_OUTDOOR.has(meeting.activity)
 
   const zone = self?.zone ?? null
@@ -207,7 +222,22 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
         {sensorError && <p className="error small">{sensorError}</p>}
       </div>
 
-      <button onClick={leave}>Finish session</button>
+      <button onClick={finish}>Finish session</button>
+      {canLeave && (confirmLeave ? (
+        <div className="notice stack-sm">
+          <p className="small">
+            Give up your place? You won't get a reminder.{' '}
+            {meeting.visibility === 'private' ? 'To come back, you need the invite link.' : 'You can join again any time.'}
+          </p>
+          {leaveError && <p className="error small">{leaveError}</p>}
+          <div className="row">
+            <button onClick={() => setConfirmLeave(false)}>Stay</button>
+            <button className="danger" onClick={() => void giveUpPlace()}>Leave</button>
+          </div>
+        </div>
+      ) : (
+        <button onClick={() => setConfirmLeave(true)}>Can't make it? Leave session</button>
+      ))}
       <p className="muted small">{NOT_MEDICAL}</p>
     </section>
   )
