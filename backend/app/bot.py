@@ -24,6 +24,7 @@ from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandl
 
 from app.config import get_settings
 from app.db import make_sessionmaker, utcnow
+from app.links import app_link
 from app.models import Meeting, Visibility
 from app.sources import source_from_start
 
@@ -50,11 +51,6 @@ def welcome(group_url: str = "") -> str:
         "you're probably at an easy pace.\n"
         "Not a medical device."
     )
-
-
-def app_link(bot_username: str, short_name: str) -> str:
-    """Opens the Mini App from any chat; without a short name, opens the private chat with the bot."""
-    return f"https://t.me/{bot_username}/{short_name}" if short_name else f"https://t.me/{bot_username}"
 
 
 def build_application() -> Application:
@@ -99,6 +95,10 @@ def build_application() -> Application:
         text = "Upcoming sessions:\n" + "\n".join(lines) if lines else "No sessions scheduled yet — host one!"
         await update.effective_message.reply_text(text, reply_markup=open_button(update, context, "Join or host"))
 
+    async def chat_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        # For setting up Z2_GROUP_CHAT_ID; not in COMMANDS because members don't need it.
+        await update.effective_message.reply_text(f"This chat's ID: {update.effective_chat.id}")
+
     async def post_init(app: Application) -> None:
         # The persistent button next to the chat input.
         await app.bot.set_chat_menu_button(
@@ -114,6 +114,7 @@ def build_application() -> Application:
     application = Application.builder().token(settings.telegram_bot_token).post_init(post_init).build()
     application.add_handler(CommandHandler("start", start))
     application.add_handler(CommandHandler("sessions", sessions))
+    application.add_handler(CommandHandler("chatid", chat_id))
     return application
 
 

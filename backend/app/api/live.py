@@ -62,7 +62,10 @@ async def live(ws: WebSocket, meeting_id: int, token: str = ""):
     finally:
         last = await hub.disconnect(meeting_id, ws, participant.user_id)
         if last is not None:
-            await run_in_threadpool(_persist, sessionmaker, meeting_id, last)
+            try:
+                await run_in_threadpool(_persist, sessionmaker, meeting_id, last)
+            finally:
+                hub.saved(last)
             await hub.broadcast(meeting_id)
 
 

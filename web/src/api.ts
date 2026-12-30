@@ -69,7 +69,7 @@ export const api = {
   loginTelegramWidget: (data: Record<string, unknown>) => authenticate('/auth/telegram-login', data),
   loginDev: (name: string) => authenticate('/auth/dev', { name }),
 
-  config: () => request<{ community_group: boolean }>('GET', '/config'),
+  config: () => request<{ community_group: boolean; group_recap: boolean }>('GET', '/config'),
 
   me: () => request<User>('GET', '/me'),
   updateMe: (patch: Partial<User>) => request<User>('PATCH', '/me', patch),
