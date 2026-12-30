@@ -140,8 +140,9 @@ def leave_meeting(meeting_id: int, user: User = Depends(current_user), db: Sessi
     att = db.scalar(select(Attendance).where(Attendance.meeting_id == meeting_id, Attendance.user_id == user.id))
     if att is None:
         return
-    if att.tracked_seconds == 0:
-        db.delete(att)  # signed up but never rode — just un-RSVP
+    if att.tracked_seconds == 0 or att.meeting.starts_at > utcnow():
+        # Never took part, or only tried the live room early: give up the place, and the reminder with it.
+        db.delete(att)
     else:
         att.left_at = utcnow()
     db.commit()

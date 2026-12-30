@@ -59,7 +59,32 @@ function applyTheme(tg: TelegramWebApp): void {
 
 /** Deep-link payload: t.me/<bot>/<app>?startapp=... in Telegram, or ?start=... on the web. */
 export function startParam(): string | null {
-  return webApp()?.initDataUnsafe.start_param ?? new URLSearchParams(location.search).get('start')
+  const fromTelegram = inviteForgotten() ? undefined : webApp()?.initDataUnsafe.start_param
+  return fromTelegram ?? new URLSearchParams(location.search).get('start')
+}
+
+const FORGOTTEN_KEY = 'z2.forgottenLaunch'
+
+/** Telegram repeats the payload when the page reloads. initData is new each time a link is opened. */
+function inviteForgotten(): boolean {
+  try {
+    return inTelegram() && sessionStorage.getItem(FORGOTTEN_KEY) === initData()
+  } catch {
+    return false
+  }
+}
+
+/** After leaving a session: a reload must not join it again. Opening its link again still does. */
+export function forgetInvite(meetingId: number): void {
+  if (!new RegExp(`^m${meetingId}(_|$)`).test(startParam() ?? '')) return
+  const url = new URL(location.href)
+  url.searchParams.delete('start')
+  history.replaceState(history.state, '', url)
+  try {
+    if (inTelegram()) sessionStorage.setItem(FORGOTTEN_KEY, initData())
+  } catch {
+    /* storage unavailable: only a reload inside Telegram would join again */
+  }
 }
 
 export function openLink(url: string): void {

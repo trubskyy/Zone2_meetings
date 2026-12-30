@@ -133,7 +133,7 @@ In code a session is a `Meeting`, and a person taking part is an `Attendance`. T
 
 - **Who can see one** (`_can_see`): everyone for public sessions. For private ones, only the host, people who joined, and anyone with the invite code. Others get 404, so they can't tell it exists.
 - **Voice link** (`_voice_link`): the host's own link if given, otherwise the community group for public sessions. Private sessions never fall back to the community group.
-- **Leaving** deletes the attendance if the person never took part. Otherwise it keeps their minutes and sets `left_at`.
+- **Leaving** before the start, or without having taken part, deletes the attendance, and with it the reminder. Otherwise it keeps their minutes and sets `left_at`. The app offers it before the start, to everyone but the host.
 
 ### Live rooms: `live.py`, `api/live.py`
 
@@ -192,7 +192,7 @@ There is no router: a screen changes by calling `setView` (passed down as `go`).
 | `Onboarding` | Six safety questions, then the heart-rate choice. Answers stay on the device; only the outcome is sent |
 | `MeetingList` | Upcoming sessions and your own; join or open one |
 | `MeetingForm` | Host a session; shows invite links for a private one |
-| `LiveMeeting` | Your zone, the talk test, the voice-chat button, and everyone else's zone |
+| `LiveMeeting` | Your zone, the talk test, the voice-chat button, and everyone else's zone. Guests can leave before the start |
 | `Summary` | Your Zone 2 minutes and the group's total |
 | `Profile` | Zones, heart-rate consent, and retaking the safety check |
 
@@ -324,8 +324,7 @@ The web app has no automated tests, only `npm run typecheck`. CI also runs the m
 
 ## Known gaps
 
-- There is no button to leave a session: the API can do it, but the web app never calls it.
-- A session can't be edited or cancelled after it's created.
+- A session can't be edited or cancelled after it's created, and its host can't leave it.
 - Names over 128 characters or photo URLs over 512 can make sign-in fail on Postgres.
 - Someone who quits onboarding after the safety questions isn't asked about heart rate again. They can turn it on in their profile.
 - Data export and account deletion aren't built.

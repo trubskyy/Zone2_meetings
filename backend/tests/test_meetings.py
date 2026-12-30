@@ -4,6 +4,9 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from starlette.websockets import WebSocketDisconnect
 
+from app.db import utcnow
+from app.models import Attendance
+
 
 def _soon(minutes: int = 10) -> str:
     return (datetime.now(UTC) + timedelta(minutes=minutes)).isoformat()
@@ -41,6 +44,21 @@ def test_create_list_join_leave(client, login):
 
     assert client.post(f"/api/meetings/{m['id']}/leave", headers=guest).status_code == 204
     assert client.get(f"/api/meetings/{m['id']}", headers=guest).json()["attendee_count"] == 1
+
+
+@pytest.mark.parametrize("starts_in, still_joined", [(60, False), (-5, True)], ids=["before", "during"])
+def test_leaving_after_moving(client, login, starts_in, still_joined):
+    """Trying the talk test early doesn't keep you signed up; minutes from the session itself are kept."""
+    (host, _, _), (guest, _, me) = login("Ana"), login("Bo")
+    starts_at = (utcnow() + timedelta(minutes=starts_in)).isoformat() + "Z"
+    body = {"title": "Ride", "starts_at": starts_at, "voice_chat": False}
+    mid = client.post("/api/meetings", json=body, headers=host).json()["id"]
+    client.post(f"/api/meetings/{mid}/join", json={}, headers=guest)
+    with client.app.state.sessionmaker() as db:
+        db.query(Attendance).filter_by(meeting_id=mid, user_id=me["id"]).update({"tracked_seconds": 30})
+        db.commit()
+    assert client.post(f"/api/meetings/{mid}/leave", headers=guest).status_code == 204
+    assert client.get(f"/api/meetings/{mid}", headers=guest).json()["joined"] is still_joined
 
 
 def test_finished_meetings_drop_off_the_list(client, login):

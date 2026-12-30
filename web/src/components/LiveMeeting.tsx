@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { connectHeartRate, heartRateSupported, type HeartRateConnection } from '../heartRate'
-import { allowReminders, haptic, openLink } from '../telegram'
+import { allowReminders, forgetInvite, haptic, openLink } from '../telegram'
 import type { Effort, Meeting, User } from '../types'
 import type { View } from '../App'
 import { useLive } from '../useLive'
 import { ACTIVITY_LABEL, EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
 import Avatar from './Avatar'
+import { isLiveNow } from './MeetingList'
 import ZoneBars from './ZoneBars'
 import { NOT_MEDICAL, OUTDOOR_NOTICE } from '../consentText'
 
@@ -32,6 +33,8 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
   const [sensor, setSensor] = useState<HeartRateConnection | null>(null)
   const [myBpm, setMyBpm] = useState<number | null>(null)
   const [sensorError, setSensorError] = useState<string | null>(null)
+  const [confirmLeave, setConfirmLeave] = useState(false)
+  const [leaveError, setLeaveError] = useState<string | null>(null)
   const sensorRef = useRef<HeartRateConnection | null>(null)
 
   useEffect(() => {
@@ -81,9 +84,21 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
     setEffort(level)
   }
 
-  const leave = () => {
+  const finish = () => {
     sensorRef.current?.disconnect()
     go({ name: 'summary', id })
+  }
+
+  const giveUpPlace = async () => {
+    setLeaveError(null)
+    try {
+      await api.leave(id)
+      forgetInvite(id)
+      sensorRef.current?.disconnect()
+      go({ name: 'list' })
+    } catch (e) {
+      setLeaveError((e as Error).message)
+    }
   }
 
   const ackOutdoor = () => {
@@ -91,6 +106,8 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
   }
 
   if (!meeting) return <p className="muted">Loading…</p>
+  // Not the host: the session would be left without one.
+  const canLeave = meeting.host.id !== me.id && Date.parse(meeting.starts_at) > Date.now()
   const showOutdoor = !me.outdoor_notice_at && MAYBE_OUTDOOR.has(meeting.activity)
 
   const zone = self?.zone ?? null
@@ -207,7 +224,23 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
         {sensorError && <p className="error small">{sensorError}</p>}
       </div>
 
-      <button onClick={leave}>Finish session</button>
+      <button onClick={finish}>Finish session</button>
+      {canLeave && (confirmLeave ? (
+        <div className="notice stack-sm">
+          <p className="small">
+            Give up your place? You won't get a reminder.{' '}
+            {meeting.visibility === 'private' ? 'To come back, you need the invite link.' : 'You can join again any time.'}
+            {(zone !== null || isLiveNow(meeting)) && ' Minutes from before the start are deleted; Finish session keeps them.'}
+          </p>
+          {leaveError && <p className="error small">{leaveError}</p>}
+          <div className="row">
+            <button onClick={() => setConfirmLeave(false)}>Stay</button>
+            <button className="danger" onClick={() => void giveUpPlace()}>Leave</button>
+          </div>
+        </div>
+      ) : (
+        <button onClick={() => setConfirmLeave(true)}>Can't make it? Leave session</button>
+      ))}
       <p className="muted small">{NOT_MEDICAL}</p>
     </section>
   )
