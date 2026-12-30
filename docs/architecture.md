@@ -1,6 +1,37 @@
 # Architecture
 
-This is the single source of truth for technical decisions. It replaces the three conflicting plans that came before it (FlutterFlow/Supabase, FastAPI/Agora, Zoom/Teams apps).
+How the code works, and why it is built this way. This is the source of truth for technical decisions: update it when one changes.
+
+**Contents:** [The big picture](#the-big-picture) · [Decisions](#decisions) · [Repo map](#repo-map) · [Backend](#backend) · [Web app](#web-app) · [What happens when…](#what-happens-when) · [Data model](#data-model) · [HTTP API](#http-api) · [Live protocol](#live-protocol) · [Rules that must hold](#rules-that-must-hold) · [Tests](#tests) · [Making a change](#making-a-change) · [Known gaps](#known-gaps) · [Scaling path](#scaling-path-only-when-needed)
+
+## The big picture
+
+People take meetings while exercising at an easy pace (Zone 2). The app lists sessions, lets people join, and shows each person's effort zone live. The talking happens in a Telegram voice chat, which we don't host.
+
+```mermaid
+flowchart LR
+  subgraph P["Phone or browser"]
+    W["Web app<br/>React"]
+    T["Telegram"]
+  end
+  subgraph F["Fly.io"]
+    A["app process<br/>FastAPI, live rooms, reminders"]
+    B["bot process<br/>start and sessions commands"]
+  end
+  D[("Neon Postgres")]
+  W -- "HTTP and WebSocket" --> A
+  T -- "opens as Mini App" --> W
+  T <-- "commands, polling" --> B
+  A -- "reminders" --> T
+  A --> D
+  B --> D
+```
+
+There are three pieces of code:
+
+- **Web app** (`web/`): one React app. It runs inside Telegram as a Mini App and in a normal browser.
+- **API** (`backend/app/`, the `app` process): stores users and sessions, runs the live rooms, sends reminders, and serves the built web app.
+- **Bot** (`backend/app/bot.py`, the `bot` process): answers commands in Telegram. It shares the database with the API, but the two processes never talk to each other directly.
 
 ## Decisions
 
@@ -18,56 +49,286 @@ This is the single source of truth for technical decisions. It replaces the thre
 | 10 | **Heart rate needs explicit, versioned consent; the safety self-check stays on the device.** Without consent the server drops BPM and refuses heart-rate profile fields; withdrawing erases them, including in a live session. Self-check answers are never sent, only the outcome (`easy_mode`: walking and the talk test by default). | Heart rate is GDPR special-category data (Art. 9 explicit consent). Storing self-check answers would be more health data than we need. |
 | 11 | **Session reminders are sent by the API process, not the bot.** `ReminderScheduler` sleeps until 15 minutes before the next session, and creating a session wakes it. `Attendance.reminded_at` is claimed before sending, so nobody gets two. | Polling from the bot would keep Neon awake all month, beyond the free plan's 100 compute hours. Like `LiveHub`, it relies on one API process. |
 
-## Layout
+## Repo map
 
 ```
-backend/            FastAPI app (Python 3.11+)
+backend/
   app/
-    main.py         create_app(): wires settings, DB, routers
-    config.py       Settings (env vars, prefix Z2_)
-    db.py           engine/session factory stored on app.state
-    models.py       User, Meeting, Attendance
-    schemas.py      Pydantic request/response models
-    zones.py        pure zone maths (Karvonen, Tanaka, effort mapping)
-    auth/           Telegram initData + Login Widget verification, JWT
-    api/            routers: auth, me, meetings, live (WebSocket)
-    live.py         LiveHub: in-memory room state and broadcasting
-    sources.py      where people came from: src_<name> links and the sign-up report
-    reminders.py    Telegram reminders 15 minutes before a session (runs in the API process)
-    bot.py          Telegram bot (python-telegram-bot v21, polling)
-  migrations/       Alembic migrations (Postgres), applied by app/migrate.py
+    main.py         builds the API: settings, database, live hub, reminders, routes
+    config.py       settings, from Z2_* environment variables
+    db.py           database engine, sessions, utcnow()
+    models.py       tables: User, Meeting, Attendance
+    schemas.py      shapes of requests and responses, and their validation
+    auth/
+      telegram.py   checks that a sign-in really comes from Telegram
+      tokens.py     our own login tokens (JWT), and current_user
+    api/
+      auth.py       sign-in routes
+      users.py      profile, safety check, heart-rate consent
+      meetings.py   list, create, join, leave, summary
+      live.py       the live room's WebSocket
+    live.py         LiveHub: who is in which room, and their zone minutes
+    zones.py        heart-rate zone maths, no I/O
+    consent.py      heart-rate consent rules
+    reminders.py    Telegram reminders 15 minutes before a session
+    sources.py      which channel brought people: src_<name> links and the report
+    bot.py          the Telegram bot
+    migrate.py      brings the database schema up to date on deploy
+  migrations/       Alembic migrations, for Postgres
   tests/
-web/                React + TS Mini App / PWA
+web/
+  index.html        loads the Telegram SDK and the app
   src/
-    telegram.ts     Mini App SDK wrapper (works outside Telegram too)
-    api.ts          REST client + auth token handling
-    heartRate.ts    Web Bluetooth heart-rate reader
-    useLive.ts      WebSocket hook for a live meeting
-    components/     screens
-docs/               product and technical docs
+    main.tsx        starts the app
+    App.tsx         sign-in, onboarding, and which screen is shown
+    api.ts          every HTTP call, and the login token
+    telegram.ts     everything that touches the Telegram SDK
+    useLive.ts      connection to a live room
+    heartRate.ts    Bluetooth heart-rate straps
+    zones.ts        labels and coaching lines for zones
+    consentText.ts  safety and consent wording
+    types.ts        TypeScript copies of the API's shapes
+    styles.css      all styling, light and dark
+    components/     one file per screen, plus Avatar and ZoneBars
+docs/               vision, roadmap, architecture, deploy, risks
+Dockerfile          one image for both processes
+fly.toml            Fly.io settings
+.github/workflows/  CI: tests, migrations on Postgres, web build
 ```
+
+## Backend
+
+### Starting up: `main.py`, `config.py`, `db.py`
+
+`create_app(settings)` builds the whole API and puts the shared objects on `app.state`:
+
+| `app.state.` | What it is |
+|---|---|
+| `settings` | Configuration (`Settings`) |
+| `sessionmaker` | Opens database sessions |
+| `hub` | `LiveHub`, the live rooms |
+| `reminders` | `ReminderScheduler` |
+
+Routes read from `app.state`, never from module globals, so each test gets its own app and database. There is no module-level `app`, which is why uvicorn runs with `--factory`.
+
+- It refuses to start with the default JWT secret unless `dev_login` is on.
+- `lifespan` starts the reminders with the API and stops them with it. They don't run with `dev_login` or without a bot token.
+- When `Z2_WEB_DIST` is set, the API also serves the built web app at `/`, after the `/api` routes.
+- `db.py` creates tables by itself on SQLite. On Postgres only migrations change the schema.
+
+### Signing in: `auth/`, `api/auth.py`
+
+Telegram is the only identity. There are no passwords. There are two ways in, and both end in the same place:
+
+1. **Inside Telegram:** the SDK gives the web app `initData`, signed with the bot token.
+2. **In a browser:** the Telegram Login Widget returns the user's details, also signed with the bot token, but with a different key.
+
+`auth/telegram.py` recomputes the signature and rejects data older than 24 hours. `_upsert` then finds or creates the `User` by `telegram_id`, and `auth/tokens.py` issues our own token (JWT, valid for 7 days). Every other request sends that token, and the `current_user` dependency turns it back into a `User`.
+
+`POST /auth/dev` signs in by name for local work. It returns 404 unless `dev_login` is on, and uses negative `telegram_id`s so it can't collide with a real person.
+
+### Sessions: `api/meetings.py`
+
+In code a session is a `Meeting`, and a person taking part is an `Attendance`. The host joins their own session automatically.
+
+- **Who can see one** (`_can_see`): everyone for public sessions. For private ones, only the host, people who joined, and anyone with the invite code. Others get 404, so they can't tell it exists.
+- **Voice link** (`_voice_link`): the host's own link if given, otherwise the community group for public sessions. Private sessions never fall back to the community group.
+- **Leaving** deletes the attendance if the person never took part. Otherwise it keeps their minutes and sets `left_at`.
+
+### Live rooms: `live.py`, `api/live.py`
+
+`LiveHub` keeps rooms in memory: meeting → person → `LiveParticipant`. One person can have several sockets, for example a phone and a laptop.
+
+Each reading is a heart rate or a talk-test answer. The time since the last reading is credited to the zone they were in **before** it, capped at 15 seconds, so a dropped connection doesn't earn minutes. After every reading, everyone in the room gets the new state.
+
+When someone's **last** socket closes, `_persist` adds their totals to their `Attendance`. Raw readings are never saved. If the server stops hard mid-session, minutes not yet saved are lost.
+
+### Zones: `zones.py`
+
+Pure functions. `zone_profile` turns a birth year, resting and max heart rate into the lower limit of zones 1–5:
+
+- Max heart rate, if unknown, is estimated as 208 − 0.7 × age (Tanaka).
+- Zone limits are 50, 60, 70, 80 and 90% of heart-rate reserve, added to resting heart rate (Karvonen).
+- A measured Zone 2 replaces the estimate, and the other zones move to stay in order.
+
+`EFFORT_ZONES` maps talk-test answers to zones, for anyone without a sensor.
+
+### Consent: `consent.py`
+
+Heart rate is health data, so it is used only after an explicit yes to the current text (`HR_CONSENT_VERSION`). Two functions guard every read: `consented_profile` (zones without heart-rate numbers if there is no consent) and `shares_hr` (whether others may see BPM). Withdrawing deletes the stored heart-rate numbers and clears any live room. Zone 2 minutes stay.
+
+### Reminders: `reminders.py`
+
+`ReminderScheduler.run` is a loop inside the API process:
+
+1. Find everyone due: the session starts within 15 minutes, they joined before that window, and `reminded_at` is empty.
+2. For each person, set `reminded_at` first (the claim), then send. A restart therefore can't send it twice.
+3. If Telegram was unreachable or asked us to slow down, undo the claim and try again in 30 seconds. If the person blocked the bot, or the send timed out, don't retry.
+4. Sleep until 15 minutes before the next session. Creating a session calls `wake()`, because it may be the new earliest.
+
+It sleeps instead of polling so that the Neon database can suspend when nobody uses it.
+
+### Sources: `sources.py`
+
+Links can carry `src_<name>`, for example `?startapp=src_ig`. The web app sends the payload when signing in, and the server stores the name only when it creates the user. `python -m app.sources` prints totals per source. The links are in [deploy.md](deploy.md#which-channel-brings-people).
+
+### Bot: `bot.py`
+
+A separate process that polls Telegram. `/start` sends a welcome with a button that opens the app, and `/sessions` lists the next 10 public ones. In groups it uses a plain link, because Telegram rejects Mini App buttons there. While `Z2_OLD_TELEGRAM_BOT_TOKEN` is set, the same process also runs the retired bot, which only says "we've moved".
+
+## Web app
+
+`App.tsx` decides what is on screen, in this order:
+
+1. Not signed in → `Login`
+2. Safety check not done, or the consent text changed → `Onboarding`
+3. Otherwise the current `View`: `list`, `create`, `profile`, `live` or `summary`
+
+There is no router: a screen changes by calling `setView` (passed down as `go`).
+
+| Screen | What it does |
+|---|---|
+| `Login` | Telegram Login Widget, and the dev login if enabled |
+| `Onboarding` | Six safety questions, then the heart-rate choice. Answers stay on the device; only the outcome is sent |
+| `MeetingList` | Upcoming sessions and your own; join or open one |
+| `MeetingForm` | Host a session; shows invite links for a private one |
+| `LiveMeeting` | Your zone, the talk test, the voice-chat button, and everyone else's zone |
+| `Summary` | Your Zone 2 minutes and the group's total |
+| `Profile` | Zones, heart-rate consent, and retaking the safety check |
+
+Three helpers do the difficult parts:
+
+- **`telegram.ts`** is the only file that uses the Telegram SDK. Every function is safe to call in a normal browser. `allowReminders` asks for permission to message people who never pressed Start in the bot.
+- **`useLive.ts`** keeps the live connection open. It re-sends the current reading every 3 seconds, because the server counts time between readings. It reconnects after 2 seconds, except when the server says you're not signed in or haven't joined.
+- **`heartRate.ts`** reads Bluetooth straps. It works in Chrome on desktop and Android, not on iPhone, so the talk test must always work.
+
+The login token is kept in `sessionStorage`, so it lasts until the tab closes. In Telegram, the app signs in again by itself each time.
+
+## What happens when…
+
+**…someone opens a session link**
+
+1. `t.me/RozomoveBot/app?startapp=m12_code` opens the web app in Telegram. In a browser the link is `/?start=m12_code`.
+2. The app signs in, then `App.tsx` reads `m<id>[_<invite code>]` and calls `POST /meetings/12/join`.
+3. After onboarding, if it's their first time, they land in the live room.
+
+**…someone hosts a session**
+
+1. `MeetingForm` sends `POST /meetings`.
+2. The API saves the meeting with the host already joined, then wakes the reminder scheduler.
+3. 15 minutes before the start, everyone who joined early enough gets a Telegram message with an "Open session" button.
+
+**…two people move together**
+
+1. Each opens the session, and `useLive` connects the WebSocket with their token.
+2. `api/live.py` checks the token and that they joined, then adds them to the room.
+3. Every 3 seconds each app sends a heart rate or talk-test answer. The hub updates the zone and minutes and sends the room's state to everyone.
+4. When they finish, the socket closes and their totals are saved. `Summary` waits half a second, then loads them.
+
+**…someone turns heart rate off**
+
+1. `PUT /me/hr-consent` with `granted: false` deletes their heart-rate numbers from `User` and `Attendance`.
+2. `LiveHub.withdraw_hr` clears any live room, so others stop seeing their BPM at once.
+3. `_persist` checks consent again when saving, so a late save can't bring the data back.
 
 ## Data model
 
-- **User**: `telegram_id`, display name, optional `birth_year`, `resting_hr`, `max_hr`, `zone2_low`/`zone2_high` overrides, `share_bpm`, `source` (the link's `src_<name>` at first sign-in); safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`.
-- **Meeting**: title, topic, host, `starts_at` (UTC), `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public` or `private` with an `invite_code`), `voice_link`.
-- **Attendance**: user × meeting, with `joined_at`, `left_at`, `reminded_at`, `samples`, `avg_hr`, `zone2_seconds`, `tracked_seconds`.
+One `User` hosts many `Meeting`s. An `Attendance` links one user to one meeting, at most once.
 
-## Live protocol (`/api/meetings/{id}/live?token=<jwt>`)
+| Table | Fields |
+|---|---|
+| **User** | Identity: `telegram_id`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`<br/>`source` (from the link at first sign-in), `created_at` |
+| **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `created_at` |
+| **Attendance** | `meeting_id`, `user_id`, `joined_at`, `left_at`, `reminded_at`, `samples` (heart-rate readings counted), `avg_hr`, `tracked_seconds`, `zone2_seconds` |
+
+All times are stored as UTC without a time zone (`db.utcnow()`), because SQLite drops it. The API sends them with a `Z`, and the web app shows local time.
+
+## HTTP API
+
+Everything is under `/api`. All routes need the token except sign-in, `/health` and `/config`. Local docs are at http://localhost:8000/docs.
+
+| Route | Purpose |
+|---|---|
+| `POST /auth/telegram-webapp`, `/auth/telegram-login`, `/auth/dev` | Sign in; returns a token and the user |
+| `GET /me`, `PATCH /me` | Read or change your profile |
+| `POST /me/safety-check` | Save the self-check outcome |
+| `PUT /me/hr-consent` | Allow or withdraw heart-rate use |
+| `POST /me/outdoor-notice` | Mark the outdoor notice as seen |
+| `GET /meetings` (`?mine=true`), `POST /meetings` | List or create sessions |
+| `GET /meetings/{id}` | One session |
+| `POST /meetings/{id}/join`, `/leave` | Join or leave |
+| `GET /meetings/{id}/summary` | Everyone's totals |
+| `WS /meetings/{id}/live?token=` | Live room, see below |
+| `GET /health`, `GET /config` | Health check; whether a community group is set |
+
+## Live protocol
+
+`/api/meetings/{id}/live?token=<jwt>`
 
 Client → server:
 ```json
 {"type": "hr", "bpm": 132}
 {"type": "effort", "level": "conversational"}
 ```
-`level` is one of `easy`, `conversational`, `short_sentences` or `breathless`. These map to zones 1, 2, 3 and 4.
+`level` is `easy`, `conversational`, `short_sentences` or `breathless`, for zones 1, 2, 3 and 4. BPM must be a whole number from 30 to 230.
 
-Server → all clients in the room:
+Server → everyone in the room, after each change:
 ```json
 {"type": "state", "participants": [
   {"user_id": 1, "name": "Ana", "zone": 2, "bpm": null, "source": "effort", "zone2_pct": 87}
 ]}
 ```
+
+Server → only the sender, if a message was refused: `{"type": "error", "detail": "..."}`.
+
+The server closes the socket with **4401** (not signed in) or **4403** (hasn't joined). It accepts the connection first, because otherwise browsers hide the code.
+
+## Rules that must hold
+
+1. **Others see the zone, not BPM,** unless the person turned on `share_bpm`. Enforced in `LiveParticipant.public_state()` and `meeting_summary()`.
+2. **No heart rate without consent.** New code that touches it uses `has_hr_consent`, `consented_profile` or `shares_hr`.
+3. **Raw heart-rate readings are never saved,** and self-check answers never leave the device.
+4. **One machine per process.** Live rooms are in memory, and Telegram allows one poller per bot token.
+5. **Nothing polls the database when idle.** An always-awake Neon runs past the free plan's compute hours.
+6. **Never log the bot token.** Telegram error messages and request URLs can contain it.
+7. **The previous release must work with a new migration,** because it is still running while the migration is applied.
+
+## Tests
+
+`cd backend && pytest`. Each test gets its own database, and nothing contacts Telegram.
+
+| File | Covers |
+|---|---|
+| `test_meetings.py` | Sessions, invites, voice links, the live room and its privacy |
+| `test_consent.py` | Consent, withdrawal, the safety check |
+| `test_telegram_auth.py` | Telegram signatures and sign-in |
+| `test_zones.py` | Zone maths |
+| `test_reminders.py` | Who is reminded, retries, sleeping and waking |
+| `test_sources.py` | `src_` links and the report |
+| `test_bot.py` | Bot replies and buttons |
+| `test_deploy.py` | Migrations match the models; serving the web app |
+
+The web app has no automated tests, only `npm run typecheck`. CI also runs the migrations on a real Postgres.
+
+## Making a change
+
+| To… | Change |
+|---|---|
+| Add a database field | `models.py`, then a migration ([deploy.md](deploy.md#schema-changes)). `test_migrations_match_models` fails without one |
+| Return it from the API | `schemas.py` and `web/src/types.ts` |
+| Add a route | A file in `api/`, then a method in `web/src/api.ts` |
+| Add a screen | A component, plus an entry in the `View` type in `App.tsx` |
+| Add a setting | `config.py`, `backend/.env.example`, and `fly.toml` or a Fly secret |
+| Change the consent text | `consentText.ts`; if its meaning changes, also `HR_CONSENT_VERSION` in `consent.py` |
+| Let sessions be moved or rescheduled | Also call `app.state.reminders.wake` and clear `reminded_at` |
+
+## Known gaps
+
+- There is no button to leave a session: the API can do it, but the web app never calls it.
+- A session can't be edited or cancelled after it's created.
+- Names over 128 characters or photo URLs over 512 can make sign-in fail on Postgres.
+- Someone who quits onboarding after the safety questions isn't asked about heart rate again. They can turn it on in their profile.
+- Data export and account deletion aren't built.
 
 ## Scaling path (only when needed)
 
