@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { connectHeartRate, heartRateSupported, type HeartRateConnection } from '../heartRate'
-import { allowReminders, haptic, openLink } from '../telegram'
+import { allowReminders, forgetInvite, haptic, openLink } from '../telegram'
 import type { Effort, Meeting, User } from '../types'
 import type { View } from '../App'
 import { useLive } from '../useLive'
 import { ACTIVITY_LABEL, EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
 import Avatar from './Avatar'
+import { isLiveNow } from './MeetingList'
 import ZoneBars from './ZoneBars'
 import { NOT_MEDICAL, OUTDOOR_NOTICE } from '../consentText'
 
@@ -92,6 +93,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
     setLeaveError(null)
     try {
       await api.leave(id)
+      forgetInvite(id)
       sensorRef.current?.disconnect()
       go({ name: 'list' })
     } catch (e) {
@@ -228,6 +230,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
           <p className="small">
             Give up your place? You won't get a reminder.{' '}
             {meeting.visibility === 'private' ? 'To come back, you need the invite link.' : 'You can join again any time.'}
+            {(zone !== null || isLiveNow(meeting)) && ' Minutes from before the start are deleted; Finish session keeps them.'}
           </p>
           {leaveError && <p className="error small">{leaveError}</p>}
           <div className="row">
