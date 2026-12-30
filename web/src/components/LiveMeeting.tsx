@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { connectHeartRate, heartRateSupported, type HeartRateConnection } from '../heartRate'
-import { haptic, openLink } from '../telegram'
+import { allowReminders, haptic, openLink } from '../telegram'
 import type { Effort, Meeting, User } from '../types'
 import type { View } from '../App'
 import { useLive } from '../useLive'
@@ -35,7 +35,11 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
   const sensorRef = useRef<HeartRateConnection | null>(null)
 
   useEffect(() => {
-    api.meeting(id).then(setMeeting, () => go({ name: 'list' }))
+    api.meeting(id).then((m) => {
+      setMeeting(m)
+      // Invite links join and land here. Too late for a reminder once the session is about to start.
+      if (Date.parse(m.starts_at) - Date.now() > 15 * 60_000) allowReminders()
+    }, () => go({ name: 'list' }))
   }, [id, go])
 
   useEffect(() => () => sensorRef.current?.disconnect(), [])

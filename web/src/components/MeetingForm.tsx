@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
-import { inviteLinks } from '../telegram'
+import { allowReminders, inviteLinks } from '../telegram'
 import type { Activity, Meeting, User, Visibility } from '../types'
 import type { View } from '../App'
 import { ACTIVITY_LABEL } from '../zones'
@@ -83,6 +83,7 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
         voice_chat: voiceChat,
         voice_link: asksForGroup ? group.trim() : null,
       })
+      allowReminders()
       if (m.visibility === 'private') setCreated(m)
       else go({ name: 'list' })
     } catch (err) {

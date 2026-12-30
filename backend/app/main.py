@@ -1,3 +1,6 @@
+import asyncio
+from contextlib import asynccontextmanager, suppress
+
 from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
@@ -6,6 +9,7 @@ from app.api import auth, live, meetings, users
 from app.config import Settings, get_settings
 from app.db import make_sessionmaker
 from app.live import LiveHub
+from app.reminders import ReminderScheduler
 
 
 class WebApp(StaticFiles):
@@ -20,14 +24,33 @@ class WebApp(StaticFiles):
         return response
 
 
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    settings: Settings = app.state.settings
+    # Not with dev_login: a local or test server must never message real people.
+    if not settings.telegram_bot_token or settings.dev_login:
+        yield
+        return
+    task = asyncio.create_task(app.state.reminders.run())
+    try:
+        yield
+    finally:
+        task.cancel()
+        with suppress(asyncio.CancelledError):
+            await task
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or get_settings()
     if settings.jwt_secret == "change-me" and not settings.dev_login:
         raise RuntimeError("Set Z2_JWT_SECRET before running without Z2_DEV_LOGIN.")
-    app = FastAPI(title="Zone 2 Meeting API", version="0.1.0")
+    app = FastAPI(title="Zone 2 Meeting API", version="0.1.0", lifespan=lifespan)
     app.state.settings = settings
     app.state.sessionmaker = make_sessionmaker(settings.database_url)
     app.state.hub = LiveHub()
+    app.state.reminders = ReminderScheduler(
+        app.state.sessionmaker, settings.telegram_bot_token, settings.web_app_url
+    )
 
     app.add_middleware(
         CORSMiddleware,

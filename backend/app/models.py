@@ -78,6 +78,8 @@ class Attendance(Base):
     user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     joined_at: Mapped[datetime] = mapped_column(default=utcnow)
     left_at: Mapped[datetime | None]
+    # Set when the Telegram reminder is sent (app/reminders.py), so nobody gets it twice.
+    reminded_at: Mapped[datetime | None]
 
     # Aggregates only — raw HR samples are not persisted (see docs/risks-and-safety.md).
     samples: Mapped[int] = mapped_column(default=0)
