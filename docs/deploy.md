@@ -36,6 +36,22 @@ gh secret set FLY_API_TOKEN
 
 BotFather: `/setdomain` allows the Login Widget on the domain, and `/newapp` registers the Mini App (its short name goes in `fly.toml`).
 
+## Which channel brings people
+
+Add `src_<name>` to a link. Names use letters, digits, `-` and `_`, up to 32 characters, and are stored in lower case.
+
+| Opens | Link |
+|---|---|
+| The Mini App | `https://t.me/RozomoveBot/app?startapp=src_ig` |
+| The bot chat | `https://t.me/RozomoveBot?start=src_ig` |
+| The web app | `https://app.rozomove.com/?start=src_ig` |
+
+Only the first sign-in counts. From the bot chat, the source is recorded if the person opens the app with the button in the `/start` reply, not with the menu button. Session links carry no source. Totals per source, without names:
+
+```bash
+fly ssh console -a zone2-club -C "python -m app.sources"
+```
+
 ## Schema changes
 
 Postgres is changed only by the Alembic migrations in `backend/migrations/`. After editing `app/models.py`:

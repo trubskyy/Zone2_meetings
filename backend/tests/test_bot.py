@@ -83,9 +83,26 @@ def test_app_button_fits_the_chat(monkeypatch, tmp_path, command, chat_type, sho
     [handler] = [h for h in app.handlers[0] if command in h.commands]
     message = SimpleNamespace(reply_text=AsyncMock())
     update = SimpleNamespace(effective_message=message, effective_chat=SimpleNamespace(type=chat_type))
-    asyncio.run(handler.callback(update, SimpleNamespace(bot=SimpleNamespace(username="RozomoveBot"))))
+    asyncio.run(handler.callback(update, SimpleNamespace(bot=SimpleNamespace(username="RozomoveBot"), args=[])))
     [[button]] = message.reply_text.call_args.kwargs["reply_markup"].inline_keyboard
     if chat_type == "private":
         assert button.web_app.url == expected and button.url is None
     else:
         assert button.url == expected and button.web_app is None
+
+
+@pytest.mark.parametrize("payload, query", [("src_ig", "/?start=src_ig"), ("nonsense", "")])
+def test_start_hands_the_source_to_the_app(monkeypatch, tmp_path, payload, query):
+    settings = Settings(
+        _env_file=None,
+        telegram_bot_token="1:new",
+        web_app_url="https://app.example",
+        database_url=f"sqlite:///{tmp_path}/bot.db",
+    )
+    monkeypatch.setattr(bot, "get_settings", lambda: settings)
+    [handler] = [h for h in bot.build_application().handlers[0] if "start" in h.commands]
+    message = SimpleNamespace(reply_text=AsyncMock())
+    update = SimpleNamespace(effective_message=message, effective_chat=SimpleNamespace(type="private"))
+    asyncio.run(handler.callback(update, SimpleNamespace(args=[payload])))
+    [[button]] = message.reply_text.call_args.kwargs["reply_markup"].inline_keyboard
+    assert button.web_app.url == "https://app.example" + query

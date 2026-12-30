@@ -46,6 +46,9 @@ class User(Base):
     hr_consent_version: Mapped[str | None] = mapped_column(String(16))
     outdoor_notice_at: Mapped[datetime | None]
 
+    # The link's src_<name> at first sign-in, for example "ig" (app/sources.py). Never changed afterwards.
+    source: Mapped[str | None] = mapped_column(String(32))
+
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 

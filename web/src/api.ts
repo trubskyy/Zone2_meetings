@@ -1,3 +1,4 @@
+import { startParam } from './telegram'
 import type { Meeting, MeetingCreate, MeetingSummary, User } from './types'
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
@@ -56,8 +57,9 @@ interface TokenOut {
   user: User
 }
 
-async function authenticate(path: string, body: unknown): Promise<User> {
-  const out = await request<TokenOut>('POST', path, body)
+async function authenticate(path: string, body: Record<string, unknown>): Promise<User> {
+  // The server keeps a link's src_<name> from the first sign-in, to count which channels bring people.
+  const out = await request<TokenOut>('POST', path, { ...body, start: startParam() })
   setToken(out.token)
   return out.user
 }
