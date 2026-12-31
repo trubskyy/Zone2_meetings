@@ -204,9 +204,9 @@ class JoinIn(BaseModel):
 class AttendanceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     user: UserPublic
-    joined_at: UtcDatetime
-    left_at: UtcDatetime | None
     # Your own; null for everyone else, except avg_hr if they share their heart rate.
+    joined_at: UtcDatetime | None
+    left_at: UtcDatetime | None
     avg_hr: float | None
     tracked_seconds: float | None
     zone2_seconds: float | None

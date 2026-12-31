@@ -287,6 +287,9 @@ def test_others_get_only_a_name_and_a_zone(client, login):
     assert all(set(m["host"]) == person for m in client.get("/api/meetings", headers=guest).json())
     summary = client.get(f"/api/meetings/{mid}/summary", headers=guest).json()
     assert all(set(x["user"]) == person for x in summary["attendees"])
+    theirs, own = sorted(summary["attendees"], key=lambda x: x["user"]["id"] == guest_user["id"])
+    assert own["joined_at"] and own["left_at"]
+    assert all(value is None for field, value in theirs.items() if field != "user")
     assert client.get("/api/me", headers=host).json()["username"] == "tg_Ana"  # your own
 
 

@@ -73,10 +73,10 @@ export interface MeetingCreate {
 
 export interface Attendance {
   user: UserPublic
-  joined_at: string
+  joined_at: string | null
   left_at: string | null
   avg_hr: number | null
-  /** Null for other people: their minutes are only in the total. */
+  /** Null for other people, like the two times above: their minutes are only in the total. */
   tracked_seconds: number | null
   zone2_seconds: number | null
 }
