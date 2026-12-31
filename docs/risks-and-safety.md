@@ -16,6 +16,8 @@
 - Keep raw heart-rate samples only as long as needed. Today we store per-session aggregates only.
 - **Group recap (built):** after a public session, the Telegram group sees first names and the group's total Zone 2 minutes, never one person's minutes and nothing about heart rate. There is no total if only one person was in Zone 2, and no recap if only one took part. The session screen says so beforehand, and people can hide their name in their profile.
 - **Weekly message (built):** on Mondays the bot privately sends each person their own sessions, Zone 2 minutes and streak, so those numbers pass through Telegram. Nothing about heart rate, and it can be turned off in the profile. Only you see your streak.
+- **Email address (built, off until switched on):** used only to sign in. Others never see it. The code goes through Resend, which stores message content in the US. We keep only a keyed hash of each code, delete old ones, and never store IP addresses.
+- **Session summary (built):** you see your own minutes and the group's total, never another person's minutes.
 - **Channel of origin (built):** we store which link brought someone (`source`, such as "ig") at first sign-in. Reports show totals only. There are no ad or analytics pixels.
 - HIPAA generally applies to covered entities (healthcare providers and plans) and their business associates. Check this again if we ever sell to health plans or clinics.
 
@@ -25,7 +27,7 @@
 |---|---|
 | People won't switch meeting tools (Spot's lesson) | Lead with community sessions. For teams, be a companion to their existing meeting tool. |
 | Novelty fades after week 2 | Rituals (fixed weekly slots), hosts, streaks. Measure week-4 retention first. |
-| Telegram's audience doesn't fit Western companies | Standalone PWA with Login Widget now, email login later. |
+| Telegram's audience doesn't fit Western companies | Standalone web app with the Login Widget; email sign-in is built. |
 | Talking during exercise is harder than expected for unfit people | Zone 2 for a beginner is slow. Encourage walking or easy spinning, and make "easy" a valid choice. |
 
 ## Technical

@@ -19,10 +19,12 @@ flowchart LR
     B["bot process<br/>start and sessions commands"]
   end
   D[("Neon Postgres")]
+  R["Resend<br/>email"]
   W -- "HTTP and WebSocket" --> A
   T -- "opens as Mini App" --> W
   T <-- "commands, polling" --> B
   A -- "reminders" --> T
+  A -- "sign-in codes" --> R
   A --> D
   B --> D
 ```
@@ -39,7 +41,7 @@ There are three pieces of code:
 |---|---|---|
 | 1 | **One web front end** (React + TypeScript + Vite) runs as the Telegram Mini App *and* the standalone PWA. | One codebase serves both surfaces. Telegram Mini Apps are web pages. |
 | 2 | **Python backend: FastAPI + SQLAlchemy 2.** SQLite in development, Postgres in production. | It's async, so WebSockets fit naturally. It keeps the team's Python knowledge. Managed Postgres (Neon or Supabase) works as-is. |
-| 3 | **One identity: the Telegram account.** In the Mini App we verify `initData`. Standalone uses the Telegram Login Widget. Both are HMAC-checked with the bot token, and the server issues its own JWT. | Same user on both surfaces, and no passwords. Email login can come later for teams. |
+| 3 | **Two ways to sign in, Telegram or email, and no passwords.** In the Mini App we verify `initData`. In a browser it's the Telegram Login Widget or a six-digit code sent by email. The server then issues its own JWT. | Telegram gives the same user on both surfaces; email lets in people without Telegram. A code rather than a link, because links open in the mail app's own browser and mail scanners can use them up. |
 | 4 | **Audio isn't ours inside Telegram.** A meeting stores a `voice_link` to a Telegram group voice chat. Public sessions use the community group (`Z2_GROUP_URL`) unless the host names their own group or turns voice chat off; private sessions never fall back to it, because anyone in that group could walk in. Standalone audio (LiveKit) comes in a later phase. | The Bot API appears not to let bots start or join voice chats, and Telegram's native voice chat is free and reliable. |
 | 5 | **Live zone data goes over a WebSocket per meeting.** State lives in process memory (`LiveHub`); session totals are written to the DB when someone leaves. | This is the simplest thing that works on one server. Swap in Redis pub/sub when we run more than one. |
 | 6 | **Heart rate comes from the client.** Sources in order of priority: (a) Web Bluetooth heart-rate strap on desktop Chrome or Android Chrome; (b) self-reported effort or talk test; (c) later, a native companion for iOS, HealthKit and Wear. Garmin, Strava and Apple cloud APIs are used **only for after-session recaps**. | Cloud fitness APIs aren't real-time. iOS web views (including Telegram's) have no Web Bluetooth. |
@@ -48,6 +50,7 @@ There are three pieces of code:
 | 9 | **Hosting: Fly.io plus Neon Postgres.** The API serves the built web app from the same origin; the bot runs as a second process. Exactly one machine of each. Alembic migrates Postgres before each release. See `deploy.md`. | One domain means no CORS setup. `LiveHub` is in-memory and Telegram allows one poller per token, so neither can be scaled out yet. |
 | 10 | **Heart rate needs explicit, versioned consent; the safety self-check stays on the device.** Without consent the server drops BPM and refuses heart-rate profile fields; withdrawing erases them, including in a live session. Self-check answers are never sent, only the outcome (`easy_mode`: walking and the talk test by default). | Heart rate is GDPR special-category data (Art. 9 explicit consent). Storing self-check answers would be more health data than we need. |
 | 11 | **Session reminders are sent by the API process, not the bot.** `ReminderScheduler` sleeps until 15 minutes before the next session, and creating a session wakes it. `Attendance.reminded_at` is claimed before sending, so nobody gets two. | Polling from the bot would keep Neon awake all month, beyond the free plan's 100 compute hours. Like `LiveHub`, it relies on one API process. |
+| 12 | **Email goes through Resend, behind one small file** (`emails.py`). It is off until `Z2_RESEND_API_KEY` is set. | Free for 100 emails a day, and easy to swap. Resend stores message content in the US. |
 
 ## Repo map
 
@@ -57,7 +60,7 @@ backend/
     main.py         builds the API: settings, database, live hub, reminders, routes
     config.py       settings, from Z2_* environment variables
     db.py           database engine, sessions, utcnow()
-    models.py       tables: User, Meeting, Attendance
+    models.py       tables: User, LoginCode, Meeting, Attendance
     schemas.py      shapes of requests and responses, and their validation
     auth/
       telegram.py   checks that a sign-in really comes from Telegram
@@ -67,6 +70,8 @@ backend/
       users.py      profile, safety check, heart-rate consent
       meetings.py   list, create, join, leave, summary
       live.py       the live room's WebSocket
+    login_codes.py  sign-in codes by email: making, checking, limits
+    emails.py       sends email through Resend
     live.py         LiveHub: who is in which room, and their zone minutes
     zones.py        heart-rate zone maths, no I/O
     consent.py      heart-rate consent rules
@@ -111,6 +116,8 @@ fly.toml            Fly.io settings
 | `sessionmaker` | Opens database sessions |
 | `hub` | `LiveHub`, the live rooms |
 | `reminders` | `ReminderScheduler` |
+| `mailer` | `Mailer`, which sends the sign-in codes |
+| `code_requests` | `VisitorLimit`: how often one visitor may ask for a code |
 
 Routes read from `app.state`, never from module globals, so each test gets its own app and database. There is no module-level `app`, which is why uvicorn runs with `--factory`.
 
@@ -121,12 +128,23 @@ Routes read from `app.state`, never from module globals, so each test gets its o
 
 ### Signing in: `auth/`, `api/auth.py`
 
-Telegram is the only identity. There are no passwords. There are two ways in, and both end in the same place:
+There are no passwords. There are three ways in, and all end with our own token:
 
 1. **Inside Telegram:** the SDK gives the web app `initData`, signed with the bot token.
 2. **In a browser:** the Telegram Login Widget returns the user's details, also signed with the bot token, but with a different key.
+3. **By email:** a six-digit code, see below.
 
-`auth/telegram.py` recomputes the signature and rejects data older than 24 hours. `_upsert` then finds or creates the `User` by `telegram_id`, and `auth/tokens.py` issues our own token (JWT, valid for 7 days). Every other request sends that token, and the `current_user` dependency turns it back into a `User`.
+For Telegram, `auth/telegram.py` recomputes the signature and rejects data older than 24 hours. `_upsert` then finds or creates the `User` by `telegram_id`, and `auth/tokens.py` issues our own token (JWT, valid for 7 days, or 30 after signing in by email). Every other request sends that token, and the `current_user` dependency turns it back into a `User`.
+
+**Email codes** (`login_codes.py`, `emails.py`):
+
+- `POST /auth/email/code` emails a code. The answer is the same whether or not the address has an account.
+- `POST /auth/email/login` checks it. If the address is new, it answers `needs_name`, and the app sends the same code again with a name.
+- A code lasts 10 minutes, works once and allows 5 tries. A new code replaces the old one. Only a keyed hash is stored, and rows older than a day are deleted when the next code is asked for.
+- Limits: one code a minute and five an hour per address, ten an hour per visitor (in memory, so IP addresses are never stored), and 90 a day in total, just under Resend's free 100.
+- Without an API key the routes return 404 and the app doesn't show the form. With `dev_login`, the email is printed in the API's output instead.
+
+A Telegram account and an email account are separate users for now. Linking them isn't built.
 
 `POST /auth/dev` signs in by name for local work. It returns 404 unless `dev_login` is on, and uses negative `telegram_id`s so it can't collide with a real person.
 
@@ -135,6 +153,7 @@ Telegram is the only identity. There are no passwords. There are two ways in, an
 In code a session is a `Meeting`, and a person taking part is an `Attendance`. The host joins their own session automatically.
 
 - **Who can see one** (`_can_see`): everyone for public sessions. For private ones, only the host, people who joined, and anyone with the invite code. Others get 404, so they can't tell it exists.
+- **Over is over:** nobody new can join after the planned end, and a session that would already be over can't be created.
 - **Voice link** (`_voice_link`): the host's own link if given, otherwise the community group for public sessions. Private sessions never fall back to the community group.
 - **Leaving** before the start, or without having taken part, deletes the attendance, and with it the reminder. Otherwise it keeps their minutes and sets `left_at`. The app offers it before the start, to everyone but the host.
 
@@ -144,7 +163,7 @@ In code a session is a `Meeting`, and a person taking part is an `Attendance`. T
 
 `LiveHub` keeps rooms in memory: meeting → person → `LiveParticipant`. One person can have several sockets, for example a phone and a laptop.
 
-Each reading is a heart rate or a talk-test answer. The time since the last reading is credited to the zone they were in **before** it, capped at 15 seconds, so a dropped connection doesn't earn minutes. Nothing is counted until 10 minutes before the session starts (`WARM_UP`): people who come earlier to try their sensor see their zone, but it doesn't affect their minutes, streak or average heart rate. After every reading, everyone in the room gets the new state.
+Each reading is a heart rate or a talk-test answer. The time since the last reading is credited to the zone they were in **before** it, capped at 15 seconds, so a dropped connection doesn't earn minutes. Nothing is counted until 10 minutes before the session starts (`WARM_UP`): people who come earlier to try their sensor see their zone, but it doesn't affect their minutes, streak or average heart rate. Counting stops 30 minutes after the planned end (`OVERTIME`), for people who leave the app open. After every reading, everyone in the room gets the new state. A connection that doesn't take it within 2 seconds is skipped, so one bad network doesn't hold up the others.
 
 When someone's **last** socket closes, `_persist` adds their totals to their `Attendance`. Raw readings are never saved. If the server stops hard mid-session, minutes not yet saved are lost.
 
@@ -212,13 +231,13 @@ There is no router: a screen changes by calling `setView` (passed down as `go`).
 
 | Screen | What it does |
 |---|---|
-| `Login` | Telegram Login Widget, and the dev login if enabled |
+| `Login` | Telegram Login Widget, the email code (`EmailLogin`), and the dev login if enabled |
 | `Onboarding` | Six safety questions, then the heart-rate choice. Answers stay on the device; only the outcome is sent |
 | `MeetingList` | Upcoming sessions and your own; join or open one |
 | `MeetingForm` | Host a session; shows invite links for a private one |
 | `LiveMeeting` | Your zone, the talk test, the voice-chat button, and everyone else's zone. Before the start, guests can leave and the host can cancel (`ExitSession`) |
 | `Summary` | Your Zone 2 minutes and the group's total |
-| `Profile` | Zones, heart-rate consent, and retaking the safety check |
+| `Profile` | Zones, heart-rate consent, retaking the safety check, and signing out in a browser |
 
 Three helpers do the difficult parts:
 
@@ -226,7 +245,7 @@ Three helpers do the difficult parts:
 - **`useLive.ts`** keeps the live connection open. It re-sends the current reading every 3 seconds, because the server counts time between readings. It reconnects after 2 seconds, except when the server says you're not signed in, haven't joined, or the session was cancelled.
 - **`heartRate.ts`** reads Bluetooth straps. It works in Chrome on desktop and Android, not on iPhone, so the talk test must always work.
 
-The login token is kept in `sessionStorage`, so it lasts until the tab closes. In Telegram, the app signs in again by itself each time.
+In a browser the login token is kept in `localStorage`, so people stay signed in until they sign out or it expires. In Telegram the app signs in again by itself each time, and keeps the token in `sessionStorage`.
 
 ## What happens when…
 
@@ -261,7 +280,8 @@ One `User` hosts many `Meeting`s. An `Attendance` links one user to one meeting,
 
 | Table | Fields |
 |---|---|
-| **User** | Identity: `telegram_id`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Messages: `name_in_recap`, `weekly_message`, `week_told_at`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`<br/>`source` (from the link at first sign-in), `created_at` |
+| **User** | Identity: `telegram_id`, `email`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Messages: `name_in_recap`, `weekly_message`, `week_told_at`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`<br/>`source` (from the link at first sign-in), `created_at` |
+| **LoginCode** | `email`, `code_hash`, `tries`, `used_at`, `created_at` |
 | **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `cancelled_at`, `recap_at`, `created_at` |
 | **Attendance** | `meeting_id`, `user_id`, `joined_at`, `left_at`, `reminded_at`, `cancel_told_at`, `samples` (heart-rate readings counted), `avg_hr`, `tracked_seconds`, `zone2_seconds` |
 
@@ -274,6 +294,7 @@ Everything is under `/api`. All routes need the token except sign-in, `/health` 
 | Route | Purpose |
 |---|---|
 | `POST /auth/telegram-webapp`, `/auth/telegram-login`, `/auth/dev` | Sign in; returns a token and the user |
+| `POST /auth/email/code`, `/auth/email/login` | Email a sign-in code; sign in with it |
 | `GET /me`, `PATCH /me` | Read or change your profile |
 | `GET /me/progress` | Your streak and this week so far |
 | `POST /me/safety-check` | Save the self-check outcome |
@@ -283,9 +304,9 @@ Everything is under `/api`. All routes need the token except sign-in, `/health` 
 | `GET /meetings/{id}` | One session |
 | `POST /meetings/{id}/join`, `/leave` | Join or leave |
 | `POST /meetings/{id}/cancel` | Cancel your own session before it starts |
-| `GET /meetings/{id}/summary` | Everyone's totals |
+| `GET /meetings/{id}/summary` | Your own minutes, who joined, and the group's total |
 | `WS /meetings/{id}/live?token=` | Live room, see below |
-| `GET /health`, `GET /config` | Health check; whether a community group and its recap are set |
+| `GET /health`, `GET /config` | Health check; whether a community group, its recap and email sign-in are set up |
 
 ## Live protocol
 
@@ -316,10 +337,10 @@ The server closes the socket with **4401** (not signed in), **4403** (hasn't joi
 1. **Others see the zone, not BPM,** unless the person turned on `share_bpm`. Enforced in `LiveParticipant.public_state()` and `meeting_summary()`.
 2. **No heart rate without consent.** New code that touches it uses `has_hr_consent`, `consented_profile` or `shares_hr`.
 3. **Raw heart-rate readings are never saved,** and self-check answers never leave the device.
-4. **The group never sees one person's minutes,** only the total of two or more people.
+4. **Nobody sees another person's minutes.** The group recap and the session summary show totals.
 5. **One machine per process.** Live rooms are in memory, and Telegram allows one poller per bot token.
 6. **Nothing polls the database when idle.** An always-awake Neon runs past the free plan's compute hours.
-7. **Never log the bot token.** Telegram error messages and request URLs can contain it.
+7. **Never log the bot token, an email address or a sign-in code.** Telegram error messages and request URLs can contain the token.
 8. **The previous release must work with a new migration,** because it is still running while the migration is applied.
 
 ## Tests
@@ -331,6 +352,7 @@ The server closes the socket with **4401** (not signed in), **4403** (hasn't joi
 | `test_meetings.py` | Sessions, invites, voice links, the live room and its privacy |
 | `test_consent.py` | Consent, withdrawal, the safety check |
 | `test_telegram_auth.py` | Telegram signatures and sign-in |
+| `test_email_login.py` | Sign-in codes, their limits, and the email service's errors |
 | `test_zones.py` | Zone maths |
 | `test_reminders.py` | Who is reminded or told of a cancellation, retries, sleeping and waking |
 | `test_recap.py` | What the group recap says, when it is posted, and its privacy |
@@ -356,7 +378,9 @@ The web app has no automated tests, only `npm run typecheck`. CI also runs the m
 ## Known gaps
 
 - A session can't be edited after it's created. A host can cancel it before the start, not after.
-- Names over 128 characters or photo URLs over 512 can make sign-in fail on Postgres.
+- Someone with both a Telegram and an email account has two separate users.
+- People without Telegram get no reminders or cancellation messages, and can't hear a session whose voice chat is on Telegram. The list says where the voice is.
+- Python packages aren't pinned to exact versions, so each deploy installs the newest ones that fit.
 - Someone who quits onboarding after the safety questions isn't asked about heart rate again. They can turn it on in their profile.
 - Data export and account deletion aren't built.
 

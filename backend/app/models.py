@@ -88,7 +88,7 @@ class Meeting(Base):
     activity: Mapped[Activity] = mapped_column(default=Activity.any)
     visibility: Mapped[Visibility] = mapped_column(default=Visibility.public)
     invite_code: Mapped[str | None] = mapped_column(String(32), index=True)
-    # Telegram voice-chat invite link (or any audio link) — we don't host audio inside Telegram.
+    # A Telegram group or voice chat, or any call link. We don't host audio.
     voice_link: Mapped[str | None] = mapped_column(String(512))
     # The host called it off. The row stays, so people who joined can be told and still see it.
     cancelled_at: Mapped[datetime | None]
