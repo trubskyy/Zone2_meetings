@@ -1,18 +1,22 @@
 """Streaks and the private Monday message. Nothing here talks to Telegram."""
 
 import asyncio
+import time
 from datetime import datetime, timedelta
 
 import pytest
 from telegram.error import Forbidden, NetworkError
 
 from app import reminders
+from app.api import live as live_api
 from app.api import users
-from app.db import make_sessionmaker
+from app.db import make_sessionmaker, utcnow
+from app.live import LiveParticipant
 from app.main import create_app
 from app.models import Attendance, Meeting, User
 from app.reminders import MAX_SLEEP_S, RETRY_S, ReminderScheduler
 from app.weekly import Week, progress, week_of, week_start, weekly_text
+from app.zones import zone_profile
 
 MONDAY = datetime(2027, 1, 18)
 NINE = MONDAY + timedelta(hours=9)
@@ -116,6 +120,33 @@ def test_progress_keeps_last_weeks_streak_until_this_weeks_first_session(db):
     attend(db, u, MONDAY + timedelta(hours=7), minutes=20)
     assert progress(db, u.id, NINE) == Week(3, 1, 20)
     assert progress(db, u.id, NINE + timedelta(days=14)) == Week(0, 0, 0)
+
+
+def test_time_counts_from_ten_minutes_before_the_start():
+    p = LiveParticipant(1, "Ana", profile=None, share_bpm=False, counts_from=100.0)
+    for now in (80, 90, 104, 110):
+        p.record(effort="conversational", now=now)
+    assert p.zone == 2 and p.tracked_s == p.zone2_s == 10
+
+
+def test_early_heart_rate_shows_the_zone_but_is_not_kept():
+    p = LiveParticipant(1, "Ana", profile=zone_profile(), share_bpm=False, hr_allowed=True, counts_from=100.0)
+    p.record(bpm=140, now=90)
+    assert p.zone and p.hr_samples == 0
+    p.record(bpm=140, now=101)
+    assert p.hr_samples == 1
+
+
+@pytest.mark.parametrize("starts_in, seconds", [(60, 0), (9, 12), (-5, 12)], ids=["early", "warming up", "started"])
+def test_trying_the_room_early_is_not_taking_part(client, login, starts_in, seconds):
+    headers, _, ana = login("Ana")
+    body = {"title": "Ride", "starts_at": (utcnow() + timedelta(minutes=starts_in)).isoformat() + "Z"}
+    mid = client.post("/api/meetings", json=body, headers=headers).json()["id"]
+    p = live_api._load_participant(client.app.state.sessionmaker, mid, ana["id"])
+    now = time.monotonic()
+    p.record(effort="conversational", now=now)
+    p.record(effort="conversational", now=now + 12)
+    assert p.tracked_s == pytest.approx(seconds)
 
 
 def test_joining_without_taking_part_does_not_count(db):

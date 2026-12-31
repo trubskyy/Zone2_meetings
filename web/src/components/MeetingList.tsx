@@ -20,9 +20,12 @@ function when(iso: string): string {
   return `${day}, ${timeFmt.format(d)}`
 }
 
+/** The live room counts no time before this. Same as WARM_UP in backend/app/live.py. */
+export const opensAt = (m: Meeting) => Date.parse(m.starts_at) - 10 * 60_000
+
 export function isLiveNow(m: Meeting, now = Date.now()): boolean {
   const start = Date.parse(m.starts_at)
-  return now >= start - 10 * 60_000 && now <= start + m.duration_min * 60_000
+  return now >= opensAt(m) && now <= start + m.duration_min * 60_000
 }
 
 /** Only you see this. Nothing before your first session, or after a streak ends. */

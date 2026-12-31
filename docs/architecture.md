@@ -144,7 +144,7 @@ In code a session is a `Meeting`, and a person taking part is an `Attendance`. T
 
 `LiveHub` keeps rooms in memory: meeting → person → `LiveParticipant`. One person can have several sockets, for example a phone and a laptop.
 
-Each reading is a heart rate or a talk-test answer. The time since the last reading is credited to the zone they were in **before** it, capped at 15 seconds, so a dropped connection doesn't earn minutes. After every reading, everyone in the room gets the new state.
+Each reading is a heart rate or a talk-test answer. The time since the last reading is credited to the zone they were in **before** it, capped at 15 seconds, so a dropped connection doesn't earn minutes. Nothing is counted until 10 minutes before the session starts (`WARM_UP`): people who come earlier to try their sensor see their zone, but it doesn't affect their minutes, streak or average heart rate. After every reading, everyone in the room gets the new state.
 
 When someone's **last** socket closes, `_persist` adds their totals to their `Attendance`. Raw readings are never saved. If the server stops hard mid-session, minutes not yet saved are lost.
 
