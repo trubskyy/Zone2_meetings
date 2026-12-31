@@ -56,7 +56,9 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     let detail = res.statusText
     try {
       const data = await res.json()
-      detail = typeof data.detail === 'string' ? data.detail : JSON.stringify(data.detail)
+      // A string, or a list of what was wrong with the input.
+      const message = typeof data.detail === 'string' ? data.detail : data.detail?.[0]?.msg
+      if (message) detail = message.replace(/^Value error, /, '')
     } catch {
       /* non-JSON error */
     }

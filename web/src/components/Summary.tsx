@@ -43,7 +43,7 @@ export default function Summary({ id, me, go }: { id: number; me: User; go: (v: 
           {mine.avg_hr !== null && <div className="small">Average heart rate: {Math.round(mine.avg_hr)} bpm</div>}
         </div>
       )}
-      {summary.people > 1 && (
+      {summary.people > 1 && summary.total_zone2_minutes !== null && (
         <p className="card">
           Together, {summary.people} people logged{' '}
           <strong>{Math.round(summary.total_zone2_minutes)} Zone 2 minutes</strong>.

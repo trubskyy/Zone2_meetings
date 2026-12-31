@@ -69,7 +69,7 @@ export default function EmailLogin({ onLogin }: { onLogin: (u: User) => void }) 
           Code from your email
           <input value={code} onChange={(e) => setCode(e.target.value.replace(/\D/g, '').slice(0, 6))} required autoFocus
             inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" title="The six digits from the email" />
-          <span className="muted small">We sent it to {email.trim()}. It works for 10 minutes. Check spam too.</span>
+          <span className="muted small">Sent to {email.trim()}. It works for 10 minutes. Check spam too.</span>
         </label>
       )}
       {step === 'name' && (
@@ -85,6 +85,12 @@ export default function EmailLogin({ onLogin }: { onLogin: (u: User) => void }) 
       <button className="primary" disabled={busy || (step === 'name' && !name.trim())}>
         {step === 'email' ? 'Send me a code' : step === 'code' ? 'Sign in' : 'Continue'}
       </button>
+      {step === 'email' && email.trim() && (
+        // For example after switching to the mail app, when the browser reloaded this page.
+        <button type="button" className="link small" disabled={busy} onClick={() => { setError(null); setStep('code') }}>
+          I already have a code
+        </button>
+      )}
       {step !== 'email' && (
         <div className="row">
           <button type="button" className="link small" disabled={busy} onClick={() => void sendCode()}>Send a new code</button>

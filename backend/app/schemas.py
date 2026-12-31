@@ -215,7 +215,7 @@ class MeetingSummary(BaseModel):
     meeting: MeetingOut
     attendees: list[AttendanceOut]
     people: int  # who took part, not everyone who joined
-    total_zone2_minutes: float
+    total_zone2_minutes: float | None  # null if it would be one other person's own minutes
 
 
 TokenOut.model_rebuild()

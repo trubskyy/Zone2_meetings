@@ -195,10 +195,13 @@ def meeting_summary(meeting_id: int, user: User = Depends(current_user), db: Ses
             if not shares_hr(a.user):
                 out.avg_hr = None
         attendees.append(out)
-    total = sum(a.zone2_seconds for a in m.attendances) / 60
+    in_zone2 = [a for a in m.attendances if a.zone2_seconds > 0]
+    # If only one other person was in Zone 2, the total would be their own minutes. The same rule as in the group recap.
+    hide_total = len(in_zone2) == 1 and in_zone2[0].user_id != user.id
+    total = sum(a.zone2_seconds for a in in_zone2) / 60
     return MeetingSummary(
         meeting=meeting_out(m, user),
         attendees=attendees,
         people=sum(a.tracked_seconds > 0 for a in m.attendances),
-        total_zone2_minutes=round(total, 1),
+        total_zone2_minutes=None if hide_total else round(total, 1),
     )

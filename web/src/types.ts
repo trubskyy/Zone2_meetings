@@ -86,7 +86,8 @@ export interface MeetingSummary {
   attendees: Attendance[]
   /** Who took part, not everyone who joined. */
   people: number
-  total_zone2_minutes: number
+  /** Null if it would be one other person's own minutes. */
+  total_zone2_minutes: number | null
 }
 
 export interface LiveParticipant {

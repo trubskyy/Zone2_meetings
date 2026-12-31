@@ -304,7 +304,7 @@ Everything is under `/api`. All routes need the token except sign-in, `/health` 
 | `GET /meetings/{id}` | One session |
 | `POST /meetings/{id}/join`, `/leave` | Join or leave |
 | `POST /meetings/{id}/cancel` | Cancel your own session before it starts |
-| `GET /meetings/{id}/summary` | Your own minutes, who joined, and the group's total |
+| `GET /meetings/{id}/summary` | Your own minutes, who joined, and the group's total (null if it would be one other person's) |
 | `WS /meetings/{id}/live?token=` | Live room, see below |
 | `GET /health`, `GET /config` | Health check; whether a community group, its recap and email sign-in are set up |
 

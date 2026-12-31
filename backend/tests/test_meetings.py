@@ -215,15 +215,27 @@ def test_live_room_shares_zone_not_bpm(client, login, consent):
     assert me["tracked_seconds"] is not None
 
 
-def test_summary_counts_people_who_took_part(client, login):
+def test_summary_shows_who_took_part_but_never_one_persons_minutes(client, login):
     (host, _, me), (guest, _, _) = login("Ana"), login("Bo")
     mid = _create(client, host)["id"]
     client.post(f"/api/meetings/{mid}/join", json={}, headers=guest)
     with client.app.state.sessionmaker() as db:
         db.query(Attendance).filter_by(user_id=me["id"]).update({"tracked_seconds": 120, "zone2_seconds": 60})
         db.commit()
-    summary = client.get(f"/api/meetings/{mid}/summary", headers=guest).json()
-    assert summary["people"] == 1 and summary["total_zone2_minutes"] == 1
+    def summary(headers):
+        s = client.get(f"/api/meetings/{mid}/summary", headers=headers).json()
+        return s["people"], s["total_zone2_minutes"]
+
+    assert summary(host) == (1, 1)
+    assert summary(guest) == (1, None)  # the total would be Ana's own minutes
+    with client.app.state.sessionmaker() as db:
+        db.query(Attendance).filter(Attendance.user_id != me["id"]).update({"tracked_seconds": 60})
+        db.commit()
+    assert summary(guest) == (2, None)  # Bo took part, but only Ana was in Zone 2
+    with client.app.state.sessionmaker() as db:
+        db.query(Attendance).filter(Attendance.user_id != me["id"]).update({"zone2_seconds": 60})
+        db.commit()
+    assert summary(guest) == (2, 2)
 
 
 @pytest.mark.parametrize("body", [{"display_name": None}, {"share_bpm": None}, {"display_name": "  "},
