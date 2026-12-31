@@ -20,7 +20,7 @@ Market, business model, positioning, community playbook, content and sales live 
 
 ## What works today (phase 1)
 
-- Sign in with Telegram: automatic inside the Mini App, through the Login Widget on the web, or a dev login for local work
+- Sign in with Telegram: automatic inside the Mini App, through the Login Widget or a code by email on the web, or a dev login for local work
 - Personal heart-rate zones (Karvonen method with a Tanaka max-HR estimate, or your measured Zone 2)
 - Host and join public sessions, or private ones by invite link; audio uses a Telegram voice-chat link
 - A live room: your zone from a Bluetooth heart-rate strap (Chrome on desktop or Android) or from the talk test; others see your zone, not your BPM

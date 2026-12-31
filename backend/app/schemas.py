@@ -2,9 +2,10 @@ import re
 from datetime import UTC, datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, PlainSerializer, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, PlainSerializer, StringConstraints, model_validator
 
-from app.models import Activity, Visibility
+from app.login_codes import normalize_email
+from app.models import MAX_DURATION_MIN, Activity, Visibility
 
 
 def _to_naive_utc(d: datetime) -> datetime:
@@ -43,9 +44,30 @@ class DevAuthIn(StartIn):
     telegram_id: int | None = None
 
 
+Email = Annotated[str, AfterValidator(normalize_email)]
+
+
+class EmailCodeIn(BaseModel):
+    email: Email
+
+
+class EmailLoginIn(StartIn):
+    email: Email
+    code: str = Field(pattern=r"^[0-9]{6}$")
+    # Asked for once the code is right, if they have no account yet.
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None = None
+
+
 class TokenOut(BaseModel):
     token: str
     user: "UserOut"
+
+
+class EmailLoginOut(BaseModel):
+    # The code is right, but they are new: ask for a name and send the same code again with it.
+    needs_name: bool = False
+    token: str | None = None
+    user: "UserOut | None" = None
 
 
 # --- users ---
@@ -59,6 +81,8 @@ class UserPublic(BaseModel):
 
 
 class UserOut(UserPublic):
+    email: str | None = None
+    on_telegram: bool = False  # reminders and other messages can only reach them there
     birth_year: int | None = None
     resting_hr: int | None = None
     max_hr: int | None = None
@@ -93,13 +117,14 @@ class HrConsentIn(BaseModel):
 
 
 class UserUpdate(BaseModel):
-    display_name: str | None = Field(None, min_length=1, max_length=128)
+    # Only the fields that were sent are changed. The ones without None can't be cleared.
+    display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)] = ""
     birth_year: int | None = Field(None, ge=1900, le=2020)
     resting_hr: int | None = Field(None, ge=30, le=120)
     max_hr: int | None = Field(None, ge=100, le=230)
     zone2_low: int | None = Field(None, ge=60, le=200)
     zone2_high: int | None = Field(None, ge=60, le=210)
-    share_bpm: bool | None = None
+    share_bpm: bool = False
     name_in_recap: bool = True
     weekly_message: bool = True
 
@@ -107,6 +132,8 @@ class UserUpdate(BaseModel):
     def _zone2_order(self):
         if self.zone2_low and self.zone2_high and self.zone2_low >= self.zone2_high:
             raise ValueError("zone2_low must be below zone2_high")
+        if self.resting_hr and self.max_hr and self.resting_hr >= self.max_hr:
+            raise ValueError("resting_hr must be below max_hr")
         return self
 
 
@@ -143,7 +170,7 @@ class MeetingCreate(BaseModel):
     title: str = Field(min_length=1, max_length=140)
     topic: str = Field("", max_length=2000)
     starts_at: UtcDatetime
-    duration_min: int = Field(45, ge=10, le=240)
+    duration_min: int = Field(45, ge=10, le=MAX_DURATION_MIN)
     activity: Activity = Activity.any
     visibility: Visibility = Visibility.public
     # Without a voice_link, a public session uses the community group (Z2_GROUP_URL).
@@ -178,15 +205,18 @@ class AttendanceOut(BaseModel):
     user: UserPublic
     joined_at: UtcDatetime
     left_at: UtcDatetime | None
+    # Your own; null for everyone else, except avg_hr if they share their heart rate.
     avg_hr: float | None
-    tracked_seconds: float
-    zone2_seconds: float
+    tracked_seconds: float | None
+    zone2_seconds: float | None
 
 
 class MeetingSummary(BaseModel):
     meeting: MeetingOut
     attendees: list[AttendanceOut]
-    total_zone2_minutes: float
+    people: int  # who took part, not everyone who joined
+    total_zone2_minutes: float | None  # null if it would be one other person's own minutes
 
 
 TokenOut.model_rebuild()
+EmailLoginOut.model_rebuild()

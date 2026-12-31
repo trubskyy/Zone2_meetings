@@ -41,16 +41,21 @@ export async function connectHeartRate(onBpm: (bpm: number) => void, onLost: () 
   if (!bt) throw new Error('Bluetooth is not available in this browser')
   const device = await bt.requestDevice({ filters: [{ services: ['heart_rate'] }] })
   if (!device.gatt) throw new Error('Device has no GATT server')
-  const server = await device.gatt.connect()
-  const service = await server.getPrimaryService('heart_rate')
-  const characteristic = await service.getCharacteristic('heart_rate_measurement')
+  let characteristic: BleCharacteristic
+  try {
+    const server = await device.gatt.connect()
+    const service = await server.getPrimaryService('heart_rate')
+    characteristic = await (await service.getCharacteristic('heart_rate_measurement')).startNotifications()
+  } catch (e) {
+    device.gatt.disconnect() // a strap talks to one app at a time, so don't hold on to it
+    throw e
+  }
 
   const onValue = () => {
     if (characteristic.value) onBpm(parseHeartRate(characteristic.value))
   }
   characteristic.addEventListener('characteristicvaluechanged', onValue)
   device.addEventListener('gattserverdisconnected', onLost)
-  await characteristic.startNotifications()
 
   return {
     deviceName: device.name ?? 'Heart-rate sensor',

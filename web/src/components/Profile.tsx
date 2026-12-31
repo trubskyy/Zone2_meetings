@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { HR_CONSENT_POINTS, NOT_MEDICAL } from '../consentText'
+import { inTelegram } from '../telegram'
 import type { User } from '../types'
 import { ZONE_LABEL } from '../zones'
 
@@ -23,9 +24,10 @@ interface Props {
   user: User
   onSaved: (u: User) => void
   onRetakeCheck: () => void
+  onSignOut: () => void
 }
 
-export default function Profile({ user, onSaved, onRetakeCheck }: Props) {
+export default function Profile({ user, onSaved, onRetakeCheck, onSignOut }: Props) {
   const [form, setForm] = useState<Record<NumField, string>>(() => toForm(user))
   const [shareBpm, setShareBpm] = useState(user.share_bpm)
   const [nameInRecap, setNameInRecap] = useState(user.name_in_recap)
@@ -109,17 +111,21 @@ export default function Profile({ user, onSaved, onRetakeCheck }: Props) {
         </span>
       </label>
 
-      <h2>Weekly message</h2>
-      <label className="check">
-        <input type="checkbox" checked={weeklyMessage} onChange={(e) => setWeeklyMessage(e.target.checked)} />
-        <span>
-          Send me my week on Telegram
-          <span className="muted small block">
-            On Mondays, after a week with at least one session: your sessions, Zone 2 minutes and weeks in a row.
-            Only you get it.
-          </span>
-        </span>
-      </label>
+      {user.on_telegram && (
+        <>
+          <h2>Weekly message</h2>
+          <label className="check">
+            <input type="checkbox" checked={weeklyMessage} onChange={(e) => setWeeklyMessage(e.target.checked)} />
+            <span>
+              Send me my week on Telegram
+              <span className="muted small block">
+                On Mondays, after a week with at least one session: your sessions, Zone 2 minutes and weeks in a row.
+                Only you get it.
+              </span>
+            </span>
+          </label>
+        </>
+      )}
 
       <h2>Heart rate</h2>
       {user.hr_consent ? (
@@ -177,6 +183,15 @@ export default function Profile({ user, onSaved, onRetakeCheck }: Props) {
       <p className="muted small">
         {NOT_MEDICAL} Check with a doctor before starting exercise if you have a heart condition or symptoms.
       </p>
+
+      {/* Inside Telegram the app would sign you straight back in. */}
+      {!inTelegram() && (
+        <>
+          <h2>Account</h2>
+          <p className="small">{user.email ? `Signed in as ${user.email}.` : 'Signed in with Telegram.'}</p>
+          <button type="button" onClick={onSignOut}>Sign out</button>
+        </>
+      )}
     </form>
   )
 }

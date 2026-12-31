@@ -11,7 +11,7 @@ from app import reminders
 from app.db import make_sessionmaker, utcnow
 from app.main import create_app
 from app.models import Attendance, Meeting, User
-from app.reminders import MAX_SLEEP_S, RETRY_S, ReminderScheduler
+from app.reminders import MAX_SLEEP_S, RETRY_S, Notice, ReminderScheduler, notice_text
 
 
 class FakeBot:
@@ -233,3 +233,12 @@ def test_creating_a_session_wakes_the_scheduler(client, login, monkeypatch):
     starts_at = (utcnow() + timedelta(hours=1)).isoformat() + "Z"
     r = client.post("/api/meetings", json={"title": "Ride", "starts_at": starts_at, "voice_chat": False}, headers=headers)
     assert r.status_code == 201 and woken
+
+
+def test_host_is_told_what_to_start():
+    def text(link):
+        return notice_text(Notice(1, 1, 1, "Ride", utcnow(), cancelled=False, host_voice_link=link), utcnow())
+
+    assert "start the voice chat in the Telegram group" in text("https://t.me/+abc")
+    assert "start the call" in text("https://meet.google.com/abc")
+    assert "hosting" not in text(None)

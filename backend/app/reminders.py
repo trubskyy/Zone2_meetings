@@ -20,7 +20,7 @@ from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, Tele
 
 from app.db import utcnow
 from app.links import app_link
-from app.models import Attendance, Meeting, User, Visibility
+from app.models import MAX_DURATION_MIN, Attendance, Meeting, User, Visibility
 from app.recap import GRACE, STALE, Recap, recap_due_at, recap_text
 from app.weekly import WeekMessage, messages_due, next_send_at
 
@@ -30,8 +30,8 @@ LEAD = timedelta(minutes=15)
 RETRY_S = 30.0
 # Look again now and then even if nothing is due, in case a session was added outside the API.
 MAX_SLEEP_S = 6 * 3600.0
-# A recap can still be ahead of a session that started this long ago (4 hours is the longest session).
-RECAP_REACH = timedelta(hours=4) + GRACE + STALE
+# A recap can still be ahead of a session that started this long ago.
+RECAP_REACH = timedelta(minutes=MAX_DURATION_MIN) + GRACE + STALE
 
 
 @dataclass(frozen=True)
@@ -42,7 +42,7 @@ class Notice:
     title: str
     starts_at: datetime
     cancelled: bool  # otherwise it's a reminder
-    hosts_voice_chat: bool = False
+    host_voice_link: str | None = None  # only for the host, who has to start the voice chat
 
 
 def notice_text(n: Notice, now: datetime) -> str:
@@ -51,8 +51,9 @@ def notice_text(n: Notice, now: datetime) -> str:
         return f"Cancelled by the host: {n.title}, {n.starts_at:%a %d %b %H:%M} UTC."
     minutes = max(1, math.ceil((n.starts_at - now).total_seconds() / 60))
     text = f"{n.title} starts in {minutes} minute{'' if minutes == 1 else 's'}."
-    if n.hosts_voice_chat:
-        text += "\n\nYou're hosting, so please start the voice chat in the Telegram group."
+    if n.host_voice_link:
+        where = "voice chat in the Telegram group" if n.host_voice_link.startswith("https://t.me/") else "call"
+        text += f"\n\nYou're hosting, so please start the {where}."
     return text
 
 
@@ -221,7 +222,7 @@ class ReminderScheduler:
                     m.title,
                     m.starts_at,
                     cancelled=m.cancelled_at is not None,
-                    hosts_voice_chat=m.host_id == a.user_id and bool(m.voice_link),
+                    host_voice_link=m.voice_link if m.host_id == a.user_id else None,
                 )
                 for a, m, telegram_id in rows
                 # Whoever joins in the last 15 minutes already knows it's about to start.

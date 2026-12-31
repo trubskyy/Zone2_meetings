@@ -12,8 +12,16 @@ class Settings(BaseSettings):
     telegram_bot_token: str = ""
     jwt_secret: str = "change-me"
     jwt_ttl_hours: int = 24 * 7
+    # Longer after signing in by email, where a new sign-in means waiting for a new code.
+    email_jwt_ttl_hours: int = 24 * 30
     # Max age of Telegram initData / Login Widget payloads we accept.
     telegram_auth_max_age_s: int = 24 * 3600
+    # API key of the email service (Resend). Empty: no sign-in by email.
+    resend_api_key: str = ""
+    # Must be on a domain verified at Resend.
+    email_from: str = "Rozomove <hello@rozomove.com>"
+    # Sign-in emails per UTC day. Resend's free plan stops at 100.
+    email_daily_limit: int = 90
     # Enables POST /api/auth/dev for local development without Telegram. Never enable in production.
     dev_login: bool = False
     # Token of a retired bot. While set, the bot process also answers there, pointing people to the current bot.

@@ -19,7 +19,8 @@ export default function Summary({ id, me, go }: { id: number; me: User; go: (v: 
   if (!summary) return <p className="muted">Saving your session…</p>
 
   const mine = summary.attendees.find((a) => a.user.id === me.id)
-  const pct = mine && mine.tracked_seconds ? Math.round((100 * mine.zone2_seconds) / mine.tracked_seconds) : null
+  const zone2 = mine?.zone2_seconds ?? 0
+  const pct = mine?.tracked_seconds ? Math.round((100 * zone2) / mine.tracked_seconds) : null
 
   return (
     <section className="stack">
@@ -30,8 +31,8 @@ export default function Summary({ id, me, go }: { id: number; me: User; go: (v: 
       {mine && (
         <div className="result stack">
           <div>
-            <div className="big">{mins(mine.zone2_seconds)}</div>
-            <strong>{mins(mine.zone2_seconds) === 1 ? 'minute' : 'minutes'} in Zone 2</strong>
+            <div className="big">{mins(zone2)}</div>
+            <strong>{mins(zone2) === 1 ? 'minute' : 'minutes'} in Zone 2</strong>
           </div>
           {pct !== null && (
             <div className="stack-sm">
@@ -42,10 +43,12 @@ export default function Summary({ id, me, go }: { id: number; me: User; go: (v: 
           {mine.avg_hr !== null && <div className="small">Average heart rate: {Math.round(mine.avg_hr)} bpm</div>}
         </div>
       )}
-      <p className="card">
-        Together, {summary.attendees.length} {summary.attendees.length === 1 ? 'person' : 'people'} logged{' '}
-        <strong>{Math.round(summary.total_zone2_minutes)} Zone 2 minutes</strong>.
-      </p>
+      {summary.people > 1 && summary.total_zone2_minutes !== null && (
+        <p className="card">
+          Together, {summary.people} people logged{' '}
+          <strong>{Math.round(summary.total_zone2_minutes)} Zone 2 minutes</strong>.
+        </p>
+      )}
       <button className="primary" onClick={() => go({ name: 'list' })}>
         Back to sessions
       </button>

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, getToken } from './api'
+import { api, ApiError, getToken, onSignedOut, setToken } from './api'
 import { initData, inTelegram, setBackButton, startParam } from './telegram'
 import type { User } from './types'
 import Login from './components/Login'
@@ -32,7 +32,15 @@ export default function App() {
   const [view, setView] = useState<View>({ name: 'list' })
   const [retakeCheck, setRetakeCheck] = useState(false)
 
+  const showLogin = useCallback((message: string | null) => {
+    setUser(null)
+    setRetakeCheck(false)
+    setView({ name: 'list' })
+    setError(message)
+  }, [])
+
   const afterLogin = useCallback(async (u: User) => {
+    setError(null)
     setUser(u)
     const invite = parseInvite(startParam())
     if (invite) {
@@ -40,11 +48,13 @@ export default function App() {
         await api.join(invite.id, invite.code)
         setView({ name: 'live', id: invite.id })
       } catch (e) {
-        const cancelled = e instanceof ApiError && e.status === 410
-        setError(cancelled ? e.message : 'That invite link is invalid or has expired.')
+        const gone = e instanceof ApiError && e.status === 410 // cancelled or over
+        setError(gone ? e.message : 'That invite link is invalid or has expired.')
       }
     }
   }, [])
+
+  useEffect(() => onSignedOut(() => showLogin('Please sign in again.')), [showLogin])
 
   // Sign in automatically inside Telegram, or resume a stored session on the web.
   useEffect(() => {
@@ -53,13 +63,19 @@ export default function App() {
         if (inTelegram()) await afterLogin(await api.loginTelegramWebApp(initData()))
         else if (getToken()) await afterLogin(await api.me())
       } catch (e) {
-        if (inTelegram()) setError(`Sign-in failed: ${(e as Error).message}`)
+        // Expired on the web: onSignedOut has already shown the sign-in screen.
+        if (inTelegram() || !(e instanceof ApiError && e.status === 401)) setError(`Sign-in failed: ${(e as Error).message}`)
       } finally {
         setBooting(false)
       }
     }
     void boot()
   }, [afterLogin])
+
+  const signOut = () => {
+    setToken(null)
+    showLogin(null)
+  }
 
   useEffect(() => setBackButton(view.name === 'list' ? null : () => setView({ name: 'list' })), [view])
 
@@ -88,7 +104,9 @@ export default function App() {
       {error && <p className="error">{error}</p>}
       {view.name === 'list' && <MeetingList go={setView} />}
       {view.name === 'create' && <MeetingForm go={setView} me={user} />}
-      {view.name === 'profile' && <Profile user={user} onSaved={setUser} onRetakeCheck={() => setRetakeCheck(true)} />}
+      {view.name === 'profile' && (
+        <Profile user={user} onSaved={setUser} onRetakeCheck={() => setRetakeCheck(true)} onSignOut={signOut} />
+      )}
       {view.name === 'live' && <LiveMeeting id={view.id} me={user} go={setView} onMe={setUser} />}
       {view.name === 'summary' && <Summary id={view.id} me={user} go={setView} />}
     </main>

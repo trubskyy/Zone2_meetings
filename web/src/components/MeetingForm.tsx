@@ -150,11 +150,11 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
         <label className="check">
           <input type="checkbox" checked={voiceChat} onChange={(e) => setVoiceChat(e.target.checked)} />
           <span>
-            <strong>Voice chat in Telegram</strong>
+            <strong>Voice chat</strong>
             <span className="muted small block">
               {!voiceChat ? 'Off: this session has no voice chat.'
-                : asksForGroup ? 'You start the voice chat in your group.'
-                : 'In the Rozomove group. Nothing to set up here.'}
+                : asksForGroup ? 'You start it, in your own Telegram group or call.'
+                : 'In the Rozomove group on Telegram. Nothing to set up here.'}
             </span>
           </span>
         </label>
@@ -163,20 +163,21 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
             {[false, true].map((own) => (
               <button key={String(own)} type="button" className={ownGroup === own ? 'active' : ''}
                 aria-pressed={ownGroup === own} onClick={() => setOwnGroup(own)}>
-                {own ? 'My own group' : 'Rozomove group'}
+                {own ? 'My own' : 'Rozomove group'}
               </button>
             ))}
           </div>
         )}
         {asksForGroup && (
           <label>
-            Your Telegram group
+            Your Telegram group or call link
             <input value={group} onChange={(e) => setGroup(e.target.value)} required maxLength={512}
               autoCapitalize="none" autoCorrect="off" spellCheck={false} placeholder="mygroup"
-              pattern={GROUP_PATTERN} title="A group name like mygroup, or an invite link" />
+              pattern={GROUP_PATTERN} title="A group name like mygroup, or a link" />
             <span className="muted small">
               {visibility === 'private' && hasCommunityGroup && 'The Rozomove group is open to everyone, so a private session needs its own. '}
-              Type its public name. If it has none, paste its invite link.
+              Type the group's public name, or paste its invite link. A Google Meet or Zoom link works too, also for
+              people without Telegram.
             </span>
           </label>
         )}

@@ -15,7 +15,7 @@ primary_region = "iad"
   Z2_CORS_ORIGINS = '["https://app.rozomove.com","https://zone2-club.fly.dev"]'
 
 # Secrets (fly secrets): Z2_DATABASE_URL, Z2_JWT_SECRET, Z2_TELEGRAM_BOT_TOKEN,
-# and optionally Z2_OLD_TELEGRAM_BOT_TOKEN and Z2_GROUP_URL (see docs/deploy.md)
+# and optionally Z2_RESEND_API_KEY, Z2_GROUP_URL, Z2_GROUP_CHAT_ID and Z2_OLD_TELEGRAM_BOT_TOKEN (see docs/deploy.md)
 
 [deploy]
   # Applies database migrations before the new API and bot start; a failure stops the deploy.

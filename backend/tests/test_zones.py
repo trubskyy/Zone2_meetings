@@ -42,3 +42,9 @@ def test_live_participant_accrues_zone2_time_and_caps_gaps():
     assert lp.tracked_s == 20 + MAX_GAP_S
     assert lp.public_state()["bpm"] is None  # not shared by default
     assert lp.public_state()["zone"] == 2
+
+
+def test_top_zone_is_never_upside_down():
+    """A measured Zone 2 can reach above the estimated maximum."""
+    top = zone_profile(zone2_low=150, zone2_high=200).as_dict()["zones"][4]
+    assert top["low"] <= top["high"]

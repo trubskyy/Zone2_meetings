@@ -6,6 +6,8 @@ to the zone of the previous reading, capped at MAX_GAP_S so a dropped client doe
 """
 
 import asyncio
+import json
+import math
 import time
 from dataclasses import dataclass, field
 from datetime import timedelta
@@ -18,6 +20,10 @@ MAX_GAP_S = 15.0
 # Earlier than this before the start, people are only trying things out: they see their zone, but no time is counted.
 # The same 10 minutes as isLiveNow in the web app.
 WARM_UP = timedelta(minutes=10)
+# Later than this after the planned end, the app was probably just left open.
+OVERTIME = timedelta(minutes=30)
+# A phone that lost its connection mustn't hold up the room.
+SEND_TIMEOUT_S = 2.0
 
 
 @dataclass
@@ -32,7 +38,9 @@ class LiveParticipant:
     bpm: int | None = None
     source: str | None = None  # "hr" | "effort"
     last_ts: float | None = None
-    counts_from: float = float("-inf")  # on the time.monotonic() clock, like last_ts
+    # Time counts between these two, on the time.monotonic() clock, like last_ts.
+    counts_from: float = -math.inf
+    counts_until: float = math.inf
     tracked_s: float = 0.0
     zone2_s: float = 0.0
     hr_sum: float = 0.0
@@ -41,7 +49,8 @@ class LiveParticipant:
     def record(self, *, bpm: int | None = None, effort: str | None = None, now: float | None = None) -> None:
         now = time.monotonic() if now is None else now
         if self.last_ts is not None and self.zone is not None:
-            dt = max(min(now - self.last_ts, MAX_GAP_S, now - self.counts_from), 0.0)
+            counted = min(now, self.counts_until) - max(self.last_ts, self.counts_from)
+            dt = max(min(counted, MAX_GAP_S), 0.0)
             self.tracked_s += dt
             if self.zone == 2:
                 self.zone2_s += dt
@@ -50,7 +59,7 @@ class LiveParticipant:
         if bpm is not None:
             self.bpm, self.source = bpm, "hr"
             self.zone = self.profile.classify(bpm)
-            if now >= self.counts_from:
+            if self.counts_from <= now <= self.counts_until:
                 self.hr_sum += bpm
                 self.hr_samples += 1
         elif effort is not None:
@@ -89,7 +98,9 @@ class LiveHub:
             existing = room.get(participant.user_id)
             if existing is None:
                 room[participant.user_id] = existing = participant
-            existing.hr_allowed = participant.hr_allowed  # may have changed since their first socket
+            # Their settings may have changed since their first socket.
+            existing.hr_allowed, existing.share_bpm = participant.hr_allowed, participant.share_bpm
+            existing.profile = participant.profile
             existing.sockets.add(ws)
             return existing
 
@@ -119,6 +130,13 @@ class LiveHub:
                 room[user_id].withdraw_hr()
                 await self.broadcast(meeting_id)
 
+    async def set_share_bpm(self, user_id: int, shares: bool) -> None:
+        """They changed the setting, maybe on another device while in a live room."""
+        for meeting_id, room in list(self.rooms.items()):
+            if user_id in room:
+                room[user_id].share_bpm = shares
+                await self.broadcast(meeting_id)
+
     def state(self, meeting_id: int) -> dict:
         room = self.rooms.get(meeting_id, {})
         return {"type": "state", "participants": [p.public_state() for p in room.values()]}
@@ -141,8 +159,13 @@ class LiveHub:
 
     async def _send_all(self, meeting_id: int, message: dict) -> None:
         sockets = [ws for p in list(self.rooms.get(meeting_id, {}).values()) for ws in list(p.sockets)]
-        for ws in sockets:
-            try:
-                await ws.send_json(message)
-            except Exception:
-                pass  # the socket's own handler will clean up on disconnect
+        text = json.dumps(message, separators=(",", ":"), ensure_ascii=False)
+        await asyncio.gather(*(self._send(ws, text) for ws in sockets))
+
+    @staticmethod
+    async def _send(ws: WebSocket, text: str) -> None:
+        try:
+            async with asyncio.timeout(SEND_TIMEOUT_S):
+                await ws.send_text(text)
+        except Exception:
+            pass  # the socket's own handler will clean up on disconnect

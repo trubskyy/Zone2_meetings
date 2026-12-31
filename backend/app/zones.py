@@ -50,7 +50,7 @@ class ZoneProfile:
     def as_dict(self) -> dict:
         bounds = []
         for i, low in enumerate(self.floors):
-            high = self.floors[i + 1] - 1 if i < 4 else self.max_hr
+            high = self.floors[i + 1] - 1 if i < 4 else max(self.max_hr, low)
             bounds.append({"zone": i + 1, "low": low, "high": high})
         return {
             "resting_hr": self.resting_hr,

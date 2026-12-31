@@ -63,3 +63,9 @@ def test_api_webapp_login_creates_user_once(client):
     assert a["user"]["zones"]["zones"][1]["zone"] == 2
     bad = client.post("/api/auth/telegram-webapp", json={"init_data": init + "x"})
     assert bad.status_code == 401
+
+
+def test_long_names_and_photo_links_fit_the_database(client):
+    person = {"id": 9, "first_name": "A" * 64, "last_name": "B" * 64, "photo_url": "https://t.me/" + "p" * 600}
+    user = client.post("/api/auth/telegram-webapp", json={"init_data": make_init_data(person)}).json()["user"]
+    assert len(user["display_name"]) == 128 and user["photo_url"] is None

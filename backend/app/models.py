@@ -1,10 +1,14 @@
 import enum
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from sqlalchemy import BigInteger, ForeignKey, String, UniqueConstraint, false, true
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.db import Base, utcnow
+
+
+# The longest session a host can plan.
+MAX_DURATION_MIN = 240
 
 
 class Activity(enum.StrEnum):
@@ -25,6 +29,8 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True)
+    # Lower case, and only ever set after a code sent there was typed in (app/login_codes.py).
+    email: Mapped[str | None] = mapped_column(String(254), unique=True, index=True)
     display_name: Mapped[str] = mapped_column(String(128))
     username: Mapped[str | None] = mapped_column(String(64))
     photo_url: Mapped[str | None] = mapped_column(String(512))
@@ -57,6 +63,19 @@ class User(Base):
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 
+class LoginCode(Base):
+    """A sign-in code sent by email. See app/login_codes.py for how long rows stay."""
+
+    __tablename__ = "login_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    tries: Mapped[int] = mapped_column(default=0)
+    used_at: Mapped[datetime | None]
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
 class Meeting(Base):
     __tablename__ = "meetings"
 
@@ -64,12 +83,12 @@ class Meeting(Base):
     title: Mapped[str] = mapped_column(String(140))
     topic: Mapped[str] = mapped_column(String(2000), default="")
     host_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    starts_at: Mapped[datetime]
+    starts_at: Mapped[datetime] = mapped_column(index=True)
     duration_min: Mapped[int] = mapped_column(default=45)
     activity: Mapped[Activity] = mapped_column(default=Activity.any)
     visibility: Mapped[Visibility] = mapped_column(default=Visibility.public)
     invite_code: Mapped[str | None] = mapped_column(String(32), index=True)
-    # Telegram voice-chat invite link (or any audio link) — we don't host audio inside Telegram.
+    # A Telegram group or voice chat, or any call link. We don't host audio.
     voice_link: Mapped[str | None] = mapped_column(String(512))
     # The host called it off. The row stays, so people who joined can be told and still see it.
     cancelled_at: Mapped[datetime | None]
@@ -80,6 +99,11 @@ class Meeting(Base):
     host: Mapped[User] = relationship()
     attendances: Mapped[list["Attendance"]] = relationship(back_populates="meeting", cascade="all, delete-orphan")
 
+    @property
+    def ends_at(self) -> datetime:
+        """The planned end."""
+        return self.starts_at + timedelta(minutes=self.duration_min)
+
 
 class Attendance(Base):
     __tablename__ = "attendances"
@@ -87,7 +111,7 @@ class Attendance(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     meeting_id: Mapped[int] = mapped_column(ForeignKey("meetings.id"))
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     joined_at: Mapped[datetime] = mapped_column(default=utcnow)
     left_at: Mapped[datetime | None]
     # Set when the Telegram reminder is sent (app/reminders.py), so nobody gets it twice.

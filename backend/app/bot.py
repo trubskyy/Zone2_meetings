@@ -19,13 +19,13 @@ from telegram import (
     WebAppInfo,
 )
 from telegram.constants import ChatType
-from telegram.error import TelegramError
+from telegram.error import InvalidToken, TelegramError
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 from app.config import get_settings
 from app.db import make_sessionmaker, utcnow
 from app.links import app_link
-from app.models import Meeting, Visibility
+from app.models import MAX_DURATION_MIN, Meeting, Visibility
 from app.sources import source_from_start
 
 log = logging.getLogger(__name__)
@@ -78,21 +78,26 @@ def build_application() -> Application:
             welcome(settings.group_url), reply_markup=open_button(update, context, "Open Rozomove", source)
         )
 
-    async def sessions(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+    def upcoming() -> list[Meeting]:
+        """The next public sessions, and those still running, as in the app's list."""
         now = utcnow()
         with sessionmaker() as db:
-            upcoming = db.scalars(
+            found = db.scalars(
                 select(Meeting)
                 .where(
                     Meeting.visibility == Visibility.public,
                     Meeting.cancelled_at.is_(None),
-                    Meeting.starts_at >= now - timedelta(minutes=30),
+                    Meeting.starts_at >= now - timedelta(minutes=MAX_DURATION_MIN),
                 )
                 .order_by(Meeting.starts_at)
-                .limit(10)
-            ).all()
-            lines = [f"• {m.starts_at:%a %d %b %H:%M} UTC — {m.title} ({m.activity.value})" for m in upcoming]
-        text = "Upcoming sessions:\n" + "\n".join(lines) if lines else "No sessions scheduled yet — host one!"
+            )
+            return [m for m in found if m.ends_at > now][:10]
+
+    async def sessions(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
+        # In a thread: waking a suspended database takes a moment, and the bot should keep answering others.
+        found = await asyncio.to_thread(upcoming)
+        lines = [f"• {m.starts_at:%a %d %b %H:%M} UTC: {m.title} ({m.activity.value})" for m in found]
+        text = "Upcoming sessions:\n" + "\n".join(lines) if lines else "No sessions scheduled yet. Host one!"
         await update.effective_message.reply_text(text, reply_markup=open_button(update, context, "Join or host"))
 
     async def chat_id(update: Update, context: ContextTypes.DEFAULT_TYPE) -> None:
@@ -109,7 +114,7 @@ def build_application() -> Application:
             await app.bot.set_my_description(DESCRIPTION)
             await app.bot.set_my_commands(COMMANDS)
         except TelegramError as e:  # profile texts are cosmetic; never keep the bot down for them
-            log.warning("Could not update the bot's profile: %s", e)
+            log.warning("Could not update the bot's profile: %s", type(e).__name__)
 
     application = Application.builder().token(settings.telegram_bot_token).post_init(post_init).build()
     application.add_handler(CommandHandler("start", start))
@@ -157,14 +162,18 @@ async def run() -> None:
 
     running = [build_application()]
     try:
-        await _start(running[0])
+        try:
+            await _start(running[0])
+        except InvalidToken:
+            # Not the error itself: its text holds the token.
+            raise SystemExit("Telegram rejected Z2_TELEGRAM_BOT_TOKEN.") from None
         if settings.old_telegram_bot_token and settings.old_telegram_bot_token != settings.telegram_bot_token:
             old = build_moved_application(settings.old_telegram_bot_token, running[0].bot.username)
             running.append(old)
             try:
                 await _start(old)
             except TelegramError as e:  # e.g. the token was revoked; the current bot must keep running
-                log.warning("Retired bot not started: %s", e)
+                log.warning("Retired bot not started: %s", type(e).__name__)  # its text can hold the token
         log.info("Bot started")
         await stop.wait()
     finally:

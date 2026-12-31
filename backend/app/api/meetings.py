@@ -4,18 +4,18 @@ from datetime import timedelta
 from anyio import from_thread
 from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, selectinload
 
 from app.auth.tokens import current_user, get_settings_dep
 from app.config import Settings
 from app.consent import shares_hr
 from app.db import get_db, utcnow
-from app.models import Attendance, Meeting, User, Visibility
+from app.models import MAX_DURATION_MIN, Attendance, Meeting, User, Visibility
+from app.recap import MIN_S
 from app.schemas import AttendanceOut, JoinIn, MeetingCreate, MeetingOut, MeetingSummary, UserPublic
 
 router = APIRouter(prefix="/meetings", tags=["meetings"])
-
-MAX_DURATION = timedelta(minutes=240)
 
 
 def meeting_out(m: Meeting, viewer: User) -> MeetingOut:
@@ -66,7 +66,7 @@ def list_meetings(
     joined_ids = select(Attendance.meeting_id).where(Attendance.user_id == user.id)
     q = (
         select(Meeting)
-        .where(Meeting.starts_at >= now - MAX_DURATION)
+        .where(Meeting.starts_at >= now - timedelta(minutes=MAX_DURATION_MIN))
         .options(selectinload(Meeting.attendances), selectinload(Meeting.host))
         .order_by(Meeting.starts_at)
     )
@@ -74,8 +74,7 @@ def list_meetings(
     # A cancelled session stays visible to people who joined: the Telegram message may not have reached them.
     q = q.where(or_(Meeting.cancelled_at.is_(None), Meeting.id.in_(joined_ids)))
     q = q.where(mine_clause) if mine else q.where(or_(Meeting.visibility == Visibility.public, mine_clause))
-    meetings = [m for m in db.scalars(q) if m.starts_at + timedelta(minutes=m.duration_min) > now]
-    return [meeting_out(m, user) for m in meetings]
+    return [meeting_out(m, user) for m in db.scalars(q) if m.ends_at > now]
 
 
 def _voice_link(body: MeetingCreate, group_url: str) -> str | None:
@@ -95,6 +94,10 @@ def create_meeting(
     db: Session = Depends(get_db),
     settings: Settings = Depends(get_settings_dep),
 ):
+    if body.starts_at + timedelta(minutes=body.duration_min) <= utcnow():
+        raise HTTPException(
+            status.HTTP_422_UNPROCESSABLE_CONTENT, "This session would already be over. Check the date and time."
+        )
     m = Meeting(
         title=body.title,
         topic=body.topic,
@@ -135,8 +138,14 @@ def join_meeting(meeting_id: int, body: JoinIn, user: User = Depends(current_use
     if m.cancelled_at is not None:
         raise HTTPException(status.HTTP_410_GONE, "This session was cancelled by its host.")
     if not any(a.user_id == user.id for a in m.attendances):
-        m.attendances.append(Attendance(user_id=user.id))
-        db.commit()
+        if m.ends_at <= utcnow():
+            raise HTTPException(status.HTTP_410_GONE, "This session has ended.")
+        db.add(Attendance(meeting_id=meeting_id, user_id=user.id))
+        try:
+            db.commit()
+        except IntegrityError:
+            db.rollback()  # a double tap: they have just joined
+        db.expire_all()
     return meeting_out(load_meeting(db, meeting_id), user)
 
 
@@ -181,9 +190,19 @@ def meeting_summary(meeting_id: int, user: User = Depends(current_user), db: Ses
     attendees = []
     for a in m.attendances:
         out = AttendanceOut.model_validate(a)
-        # Average HR is health data: only visible to its owner or if they opted in to sharing.
-        if a.user_id != user.id and not shares_hr(a.user):
-            out.avg_hr = None
+        if a.user_id != user.id:
+            # Their minutes are theirs; others see the total. Average HR only if they opted in to sharing.
+            out.tracked_seconds = out.zone2_seconds = None
+            if not shares_hr(a.user):
+                out.avg_hr = None
         attendees.append(out)
+    in_zone2 = [a for a in m.attendances if a.zone2_seconds >= MIN_S]
+    # With fewer than two people in Zone 2, the total would be one person's own minutes. Same rule as the group recap.
+    hide_total = len(in_zone2) < 2 and any(a.zone2_seconds > 0 and a.user_id != user.id for a in m.attendances)
     total = sum(a.zone2_seconds for a in m.attendances) / 60
-    return MeetingSummary(meeting=meeting_out(m, user), attendees=attendees, total_zone2_minutes=round(total, 1))
+    return MeetingSummary(
+        meeting=meeting_out(m, user),
+        attendees=attendees,
+        people=sum(a.tracked_seconds > 0 for a in m.attendances),
+        total_zone2_minutes=None if hide_total else round(total, 1),
+    )

@@ -49,7 +49,14 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
     api.config().then((c) => setGroupRecap(c.group_recap), () => {})
   }, [])
 
-  useEffect(() => () => sensorRef.current?.disconnect(), [])
+  const left = useRef(false)
+  useEffect(() => {
+    left.current = false
+    return () => {
+      left.current = true
+      sensorRef.current?.disconnect()
+    }
+  }, [])
 
   // Too early for minutes to count. Checked again now and then, for people who wait here.
   const [early, setEarly] = useState(false)
@@ -85,6 +92,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
           sensorRef.current = null
         },
       )
+      if (left.current) return conn.disconnect() // they left while the sensor was connecting
       sensorRef.current = conn
       setSensor(conn)
     } catch (e) {

@@ -7,7 +7,7 @@ from sqlalchemy import select
 from app.auth.tokens import decode_token
 from app.consent import consented_profile, has_hr_consent, shares_hr
 from app.db import utcnow
-from app.live import WARM_UP, LiveHub, LiveParticipant
+from app.live import OVERTIME, WARM_UP, LiveHub, LiveParticipant
 from app.models import Attendance, Meeting, User
 from app.zones import EFFORT_ZONES
 
@@ -36,12 +36,18 @@ async def live(ws: WebSocket, meeting_id: int, token: str = ""):
 
     participant = await hub.connect(meeting_id, ws, found)
     try:
-        # Consent may have been withdrawn between loading the participant and registering it with the hub.
-        # Any later withdrawal goes through the hub, so one more look closes the gap.
-        if participant.hr_allowed and not await run_in_threadpool(_consents, sessionmaker, participant.user_id):
+        # Between loading the participant and registering it with the hub, they may have withdrawn consent or
+        # stopped sharing, or the host may have cancelled. Later changes go through the hub, so one more look
+        # closes the gap.
+        allowed, shares, cancelled = await run_in_threadpool(
+            _look_again, sessionmaker, meeting_id, participant.user_id
+        )
+        # Only ever switch off here: the hub may have heard something newer meanwhile.
+        if participant.hr_allowed and not allowed:
             participant.withdraw_hr()
-        # The same gap for a session cancelled while they were connecting.
-        if await run_in_threadpool(_cancelled, sessionmaker, meeting_id):
+        if not shares:
+            participant.share_bpm = False
+        if cancelled:
             await ws.send_json({"type": "cancelled"})
         await hub.broadcast(meeting_id)
         while True:
@@ -85,24 +91,23 @@ def _load_participant(sessionmaker, meeting_id: int, user_id: int | None) -> Liv
         meeting = db.get(Meeting, meeting_id)
         if meeting.cancelled_at is not None:
             return CLOSE_CANCELLED
+        now, clock = utcnow(), time.monotonic()
         return LiveParticipant(
             user_id=user.id,
             name=user.display_name,
             profile=consented_profile(user),
             share_bpm=shares_hr(user),
             hr_allowed=has_hr_consent(user),
-            counts_from=time.monotonic() + (meeting.starts_at - WARM_UP - utcnow()).total_seconds(),
+            counts_from=clock + (meeting.starts_at - WARM_UP - now).total_seconds(),
+            counts_until=clock + (meeting.ends_at + OVERTIME - now).total_seconds(),
         )
 
 
-def _consents(sessionmaker, user_id: int) -> bool:
+def _look_again(sessionmaker, meeting_id: int, user_id: int) -> tuple[bool, bool, bool]:
+    """Whether we may use their heart rate, whether others may see the number, and whether the host cancelled."""
     with sessionmaker() as db:
-        return has_hr_consent(db.get(User, user_id))
-
-
-def _cancelled(sessionmaker, meeting_id: int) -> bool:
-    with sessionmaker() as db:
-        return db.get(Meeting, meeting_id).cancelled_at is not None
+        user = db.get(User, user_id)
+        return has_hr_consent(user), shares_hr(user), db.get(Meeting, meeting_id).cancelled_at is not None
 
 
 def _persist(sessionmaker, meeting_id: int, p: LiveParticipant) -> None:
