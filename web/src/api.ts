@@ -1,5 +1,5 @@
 import { startParam } from './telegram'
-import type { Meeting, MeetingCreate, MeetingSummary, User } from './types'
+import type { Meeting, MeetingCreate, MeetingSummary, Progress, User } from './types'
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
 const TOKEN_KEY = 'z2.token'
@@ -72,6 +72,7 @@ export const api = {
   config: () => request<{ community_group: boolean; group_recap: boolean }>('GET', '/config'),
 
   me: () => request<User>('GET', '/me'),
+  progress: () => request<Progress>('GET', '/me/progress'),
   updateMe: (patch: Partial<User>) => request<User>('PATCH', '/me', patch),
   /** Sends only the outcome of the self-check, never the answers. */
   safetyCheck: (needs_clearance: boolean) => request<User>('POST', '/me/safety-check', { needs_clearance }),

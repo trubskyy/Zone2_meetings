@@ -55,6 +55,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         group_chat_id=settings.group_chat_id,
         app_short_name=settings.telegram_app_short_name,
         unsaved_totals=app.state.hub.unsaved_totals,
+        weekly_messages=True,
     )
 
     app.add_middleware(

@@ -29,6 +29,7 @@ export default function Profile({ user, onSaved, onRetakeCheck }: Props) {
   const [form, setForm] = useState<Record<NumField, string>>(() => toForm(user))
   const [shareBpm, setShareBpm] = useState(user.share_bpm)
   const [nameInRecap, setNameInRecap] = useState(user.name_in_recap)
+  const [weeklyMessage, setWeeklyMessage] = useState(user.weekly_message)
   const [status, setStatus] = useState<string | null>(null)
   const [confirmOff, setConfirmOff] = useState(false)
   const num = (k: NumField) => (form[k] ? Number(form[k]) : null)
@@ -38,6 +39,7 @@ export default function Profile({ user, onSaved, onRetakeCheck }: Props) {
     setForm(toForm(u))
     setShareBpm(u.share_bpm)
     setNameInRecap(u.name_in_recap)
+    setWeeklyMessage(u.weekly_message)
   }
 
   const attempt = async (fn: () => Promise<User>, done: string) => {
@@ -51,7 +53,11 @@ export default function Profile({ user, onSaved, onRetakeCheck }: Props) {
 
   const save = (e: React.FormEvent) => {
     e.preventDefault()
-    const patch: Partial<User> = { birth_year: num('birth_year'), name_in_recap: nameInRecap }
+    const patch: Partial<User> = {
+      birth_year: num('birth_year'),
+      name_in_recap: nameInRecap,
+      weekly_message: weeklyMessage,
+    }
     if (user.hr_consent) {
       patch.share_bpm = shareBpm
       for (const f of HR_FIELDS) patch[f.key] = num(f.key)
@@ -99,6 +105,18 @@ export default function Profile({ user, onSaved, onRetakeCheck }: Props) {
           <span className="muted small block">
             The Rozomove group on Telegram sees who took part and everyone's Zone 2 minutes added together, never
             your own. If this is off, you're counted without your name.
+          </span>
+        </span>
+      </label>
+
+      <h2>Weekly message</h2>
+      <label className="check">
+        <input type="checkbox" checked={weeklyMessage} onChange={(e) => setWeeklyMessage(e.target.checked)} />
+        <span>
+          Send me my week on Telegram
+          <span className="muted small block">
+            On Mondays, after a week with at least one session: your sessions, Zone 2 minutes and weeks in a row.
+            Only you get it.
           </span>
         </span>
       </label>

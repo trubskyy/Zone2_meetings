@@ -66,12 +66,21 @@ class UserOut(UserPublic):
     zone2_high: int | None = None
     share_bpm: bool = False
     name_in_recap: bool = True
+    weekly_message: bool = True
     zones: dict | None = None
     safety_check_at: UtcDatetime | None = None
     easy_mode: bool = False
     hr_consent: bool = False
     hr_consent_lapsed: bool = False  # opted in to an older text; ask again
     outdoor_notice_at: UtcDatetime | None = None
+
+
+class ProgressOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+    streak: int  # weeks in a row
+    # This week so far.
+    sessions: int
+    zone2_minutes: int
 
 
 class SafetyCheckIn(BaseModel):
@@ -92,6 +101,7 @@ class UserUpdate(BaseModel):
     zone2_high: int | None = Field(None, ge=60, le=210)
     share_bpm: bool | None = None
     name_in_recap: bool = True
+    weekly_message: bool = True
 
     @model_validator(mode="after")
     def _zone2_order(self):

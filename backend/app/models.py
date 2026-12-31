@@ -38,6 +38,9 @@ class User(Base):
     share_bpm: Mapped[bool] = mapped_column(default=False)
     # Off: the group's session recap counts them without their name (app/recap.py).
     name_in_recap: Mapped[bool] = mapped_column(default=True, server_default=true())
+    # The private Monday message about their own week (app/weekly.py), and when the last one was sent.
+    weekly_message: Mapped[bool] = mapped_column(default=True, server_default=true())
+    week_told_at: Mapped[datetime | None]
 
     # Safety and consent (see app/consent.py and docs/risks-and-safety.md).
     # The self-check answers never leave the device; only the outcome is stored.

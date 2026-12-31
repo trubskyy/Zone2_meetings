@@ -23,6 +23,7 @@ export interface User extends UserPublic {
   zone2_high: number | null
   share_bpm: boolean
   name_in_recap: boolean
+  weekly_message: boolean
   safety_check_at: string | null
   easy_mode: boolean
   hr_consent: boolean
@@ -30,6 +31,13 @@ export interface User extends UserPublic {
   hr_consent_lapsed: boolean
   outdoor_notice_at: string | null
   zones: { resting_hr: number; max_hr: number; estimated: boolean; zones: ZoneBound[] }
+}
+
+/** Your own week so far, and your weeks in a row. */
+export interface Progress {
+  streak: number
+  sessions: number
+  zone2_minutes: number
 }
 
 export interface Meeting {

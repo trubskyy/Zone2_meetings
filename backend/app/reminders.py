@@ -1,5 +1,6 @@
 """Telegram messages about sessions you joined: a reminder shortly before, or that the host cancelled.
-The same loop posts the recap of a public session in the group (app/recap.py).
+The same loop posts the recap of a public session in the group (app/recap.py) and sends everyone their own week
+on Monday (app/weekly.py).
 
 Runs inside the API process, not the bot: the API knows when a session is created, so it can sleep until the
 next reminder is due. Polling from the bot would keep Neon awake all month, beyond the free plan's compute hours.
@@ -21,6 +22,7 @@ from app.db import utcnow
 from app.links import app_link
 from app.models import Attendance, Meeting, User, Visibility
 from app.recap import GRACE, STALE, Recap, recap_due_at, recap_text
+from app.weekly import WeekMessage, messages_due, next_send_at
 
 log = logging.getLogger(__name__)
 
@@ -74,6 +76,7 @@ class ReminderScheduler:
         group_chat_id: int = 0,
         app_short_name: str = "",
         unsaved_totals: Callable[[int], dict[int, tuple[float, float]]] = lambda meeting_id: {},
+        weekly_messages: bool = False,
     ):
         self._db = db
         self._token = token
@@ -82,6 +85,7 @@ class ReminderScheduler:
         self._group_chat_id = group_chat_id
         self._app_short_name = app_short_name
         self._unsaved_totals = unsaved_totals
+        self._weekly_messages = weekly_messages
         self._wake = asyncio.Event()
 
     def wake(self) -> None:
@@ -110,12 +114,15 @@ class ReminderScheduler:
         now = utcnow()
         due = await asyncio.to_thread(self._due, now)
         recaps, retry = await self._recaps(now) if self._group_chat_id else ([], False)
-        if due or recaps:
+        weeks = await asyncio.to_thread(self._weeks_due, now) if self._weekly_messages else []
+        if due or recaps or weeks:
             async with self._make_bot(self._token) as bot:
                 for n in due:
                     retry |= not await self._send(bot, n)
                 for r in recaps:
                     retry |= not await self._post(bot, r)
+                for w in weeks:
+                    retry |= not await self._send_week(bot, w)
         return RETRY_S if retry else await asyncio.to_thread(self._next_delay, now)
 
     async def _send(self, bot: Bot, n: Notice) -> bool:
@@ -150,6 +157,19 @@ class ReminderScheduler:
         )
         if not sent:
             await asyncio.to_thread(self._set_recap_at, r.meeting_id, None)
+        return sent
+
+    async def _send_week(self, bot: Bot, w: WeekMessage) -> bool:
+        """False if it should be tried again."""
+        if not await asyncio.to_thread(self._claim_week, w):
+            return True
+        button = InlineKeyboardButton("See sessions", web_app=WebAppInfo(url=self._web_app_url))
+        sent = await self._deliver(
+            f"Weekly message for user {w.user_id}",
+            bot.send_message(w.telegram_id, w.text, reply_markup=InlineKeyboardMarkup([[button]])),
+        )
+        if not sent:
+            await asyncio.to_thread(self._release_week, w)
         return sent
 
     @staticmethod
@@ -219,6 +239,8 @@ class ReminderScheduler:
             due = [starts_at - LEAD] if starts_at else []
             if self._group_chat_id:
                 due += [at for m in db.scalars(self._without_recap(looked_at)) if (at := recap_due_at(m)) > looked_at]
+        if self._weekly_messages:
+            due.append(next_send_at(looked_at))
         if not due:
             return MAX_SLEEP_S
         return min(max((min(due) - utcnow()).total_seconds(), 0.0), MAX_SLEEP_S)
@@ -239,8 +261,10 @@ class ReminderScheduler:
             unsaved_before = self._unsaved_totals(meeting_id)
             m = await asyncio.to_thread(self._with_people, meeting_id)
             unsaved = self._unsaved_totals(meeting_id)
-            if unsaved_before.keys() - unsaved.keys():
-                again = True  # someone was saved while we were reading, so `m` may miss their minutes
+            # Someone was saved while we were reading, so `m` may miss their minutes. Unsaved time only ever grows
+            # otherwise, so this also catches people who are already back in the room.
+            if any(unsaved.get(uid, (0.0, 0.0))[0] < tracked for uid, (tracked, _) in unsaved_before.items()):
+                again = True
             elif text := recap_text(m, unsaved):
                 recaps.append(Recap(m.id, text))
             else:
@@ -268,6 +292,26 @@ class ReminderScheduler:
             changed = db.execute(change)
             db.commit()
             return changed.rowcount == 1
+
+    def _weeks_due(self, now: datetime) -> list[WeekMessage]:
+        with self._db() as db:
+            return messages_due(db, now)
+
+    def _claim_week(self, w: WeekMessage) -> bool:
+        claim = update(User).where(
+            User.id == w.user_id,
+            User.weekly_message,  # they may have just turned it off
+            or_(User.week_told_at.is_(None), User.week_told_at < w.send_at),
+        )
+        with self._db() as db:
+            claimed = db.execute(claim.values(week_told_at=utcnow()).execution_options(synchronize_session=False))
+            db.commit()
+            return claimed.rowcount == 1
+
+    def _release_week(self, w: WeekMessage) -> None:
+        with self._db() as db:
+            db.execute(update(User).where(User.id == w.user_id).values(week_told_at=None))
+            db.commit()
 
     def _claim(self, n: Notice) -> bool:
         column = _sent_column(n)

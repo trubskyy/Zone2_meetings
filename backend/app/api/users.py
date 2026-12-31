@@ -14,7 +14,8 @@ from app.consent import (
 )
 from app.db import get_db, utcnow
 from app.models import User
-from app.schemas import HrConsentIn, SafetyCheckIn, UserOut, UserUpdate
+from app.schemas import HrConsentIn, ProgressOut, SafetyCheckIn, UserOut, UserUpdate
+from app.weekly import progress
 
 router = APIRouter(tags=["users"])
 
@@ -37,6 +38,11 @@ def _save(db: Session, user: User) -> UserOut:
 @router.get("/me", response_model=UserOut)
 def get_me(user: User = Depends(current_user)):
     return user_out(user)
+
+
+@router.get("/me/progress", response_model=ProgressOut)
+def my_progress(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    return progress(db, user.id, utcnow())
 
 
 @router.patch("/me", response_model=UserOut)
