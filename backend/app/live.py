@@ -9,6 +9,7 @@ import asyncio
 import json
 import math
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import timedelta
 
@@ -75,14 +76,18 @@ class LiveParticipant:
             self.zone = self.source = None
 
     def public_state(self) -> dict:
+        """What everyone in the room may see."""
         return {
             "user_id": self.user_id,
             "name": self.name,
             "zone": self.zone,
             "bpm": self.bpm if self.share_bpm else None,
-            "source": self.source,
-            "zone2_pct": round(100 * self.zone2_s / self.tracked_s) if self.tracked_s else None,
         }
+
+    def own_state(self) -> dict:
+        """What they see about themselves. Others could work out their minutes from the percentage."""
+        pct = round(100 * self.zone2_s / self.tracked_s) if self.tracked_s else None
+        return {**self.public_state(), "zone2_pct": pct}
 
 
 class LiveHub:
@@ -137,9 +142,12 @@ class LiveHub:
                 room[user_id].share_bpm = shares
                 await self.broadcast(meeting_id)
 
-    def state(self, meeting_id: int) -> dict:
+    def state(self, meeting_id: int, viewer_id: int) -> dict:
         room = self.rooms.get(meeting_id, {})
-        return {"type": "state", "participants": [p.public_state() for p in room.values()]}
+        return {
+            "type": "state",
+            "participants": [p.own_state() if p.user_id == viewer_id else p.public_state() for p in room.values()],
+        }
 
     def unsaved_totals(self, meeting_id: int) -> dict[int, tuple[float, float]]:
         """Seconds (tracked, in Zone 2) that aren't in the database yet: people in the room, or just leaving it."""
@@ -152,15 +160,18 @@ class LiveHub:
 
     async def announce_cancelled(self, meeting_id: int) -> None:
         """Tell everyone in the room that the host cancelled. The web app then closes its connection."""
-        await self._send_all(meeting_id, {"type": "cancelled"})
+        await self._send_all(meeting_id, lambda viewer_id: {"type": "cancelled"})
 
     async def broadcast(self, meeting_id: int) -> None:
-        await self._send_all(meeting_id, self.state(meeting_id))
+        await self._send_all(meeting_id, lambda viewer_id: self.state(meeting_id, viewer_id))
 
-    async def _send_all(self, meeting_id: int, message: dict) -> None:
-        sockets = [ws for p in list(self.rooms.get(meeting_id, {}).values()) for ws in list(p.sockets)]
-        text = json.dumps(message, separators=(",", ":"), ensure_ascii=False)
-        await asyncio.gather(*(self._send(ws, text) for ws in sockets))
+    async def _send_all(self, meeting_id: int, message_for: Callable[[int], dict]) -> None:
+        # Every message is built before the first is sent, so everyone gets the same moment.
+        sends = []
+        for p in self.rooms.get(meeting_id, {}).values():
+            text = json.dumps(message_for(p.user_id), separators=(",", ":"), ensure_ascii=False)
+            sends += [self._send(ws, text) for ws in p.sockets]
+        await asyncio.gather(*sends)
 
     @staticmethod
     async def _send(ws: WebSocket, text: str) -> None:
