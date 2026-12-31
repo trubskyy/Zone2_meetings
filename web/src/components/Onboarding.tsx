@@ -27,6 +27,7 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
   const [step, setStep] = useState<Step>(user.safety_check_at && user.hr_consent_lapsed ? 'heart-rate' : 'intro')
   const [answers, setAnswers] = useState<(boolean | null)[]>(() => SAFETY_QUESTIONS.map(() => null))
   const [saved, setSaved] = useState<User>(user)
+  const [adult, setAdult] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -58,7 +59,11 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
         <h2>Before your first session</h2>
         <p>Six quick yes-or-no questions, so we can set you up safely. It takes under a minute.</p>
         <p className="muted small">{NOT_MEDICAL}</p>
-        <button className="primary" onClick={() => setStep('check')}>Start</button>
+        <label className="check">
+          <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
+          <span>I'm 18 or older. Rozomove is for adults only.</span>
+        </label>
+        <button className="primary" disabled={!adult} onClick={() => setStep('check')}>Start</button>
       </section>
     )
 

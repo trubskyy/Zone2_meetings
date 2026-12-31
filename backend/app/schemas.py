@@ -2,8 +2,9 @@ import re
 from datetime import UTC, datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, PlainSerializer, StringConstraints, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, PlainSerializer, StringConstraints, field_validator, model_validator
 
+from app.db import utcnow
 from app.login_codes import normalize_email
 from app.models import MAX_DURATION_MIN, Activity, Visibility
 
@@ -117,10 +118,13 @@ class HrConsentIn(BaseModel):
     granted: bool
 
 
+MIN_AGE = 18  # the web app's Onboarding.tsx asks for the same
+
+
 class UserUpdate(BaseModel):
     # Only the fields that were sent are changed. The ones without None can't be cleared.
     display_name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=128)] = ""
-    birth_year: int | None = Field(None, ge=1900, le=2020)
+    birth_year: int | None = Field(None, ge=1900)
     resting_hr: int | None = Field(None, ge=30, le=120)
     max_hr: int | None = Field(None, ge=100, le=230)
     zone2_low: int | None = Field(None, ge=60, le=200)
@@ -128,6 +132,13 @@ class UserUpdate(BaseModel):
     share_bpm: bool = False
     name_in_recap: bool = True
     weekly_message: bool = True
+
+    @field_validator("birth_year")
+    @classmethod
+    def _adults_only(cls, year: int | None) -> int | None:
+        if year and year > utcnow().year - MIN_AGE:
+            raise ValueError(f"Rozomove is for people aged {MIN_AGE} and over.")
+        return year
 
     @model_validator(mode="after")
     def _zone2_order(self):

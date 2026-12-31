@@ -22,6 +22,7 @@ Run **Zone 2 Club** by hand. See the community playbook in the company repo ([`c
 - [x] Bot: `/start` opens the Mini App, `/sessions` lists upcoming sessions
 - [x] Deploy: Fly.io with Neon Postgres, Fly app `zone2-club`
 - [x] Alembic migrations and CI (tests, migrations on Postgres, web build; optional deploy from `main`), see [deploy.md](deploy.md)
+- [x] "I'm 18 or older" before the self-check (asked, not stored), and no birth year under 18
 - [x] Safety self-check at first sign-in (easy mode on any "yes"), explicit heart-rate consent with withdrawal and erasure, one-time outdoor notice, "zones are estimates" copy
 - [x] Move to `app.rozomove.com` and `@RozomoveBot`: certificate, settings, BotFather domain and Mini App, Rozomove naming, `noindex`
 - [ ] Test on a real iPhone and Android: sign-in, `?startapp=` link, live zone, talk test, and whether a Telegram voice chat keeps running while the Mini App is open

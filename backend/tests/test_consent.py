@@ -3,6 +3,7 @@
 from app.api import live as live_api
 from app.api.live import _persist
 from app.consent import HR_CONSENT_VERSION, withdraw_hr_consent
+from app.db import utcnow
 from app.live import LiveParticipant
 from app.models import Attendance, User
 from tests.test_meetings import _create
@@ -12,6 +13,13 @@ def test_new_user_has_not_done_safety_or_consent(client, login):
     h, _, user = login("Ana")
     assert user["safety_check_at"] is None and user["easy_mode"] is False
     assert user["hr_consent"] is False and user["outdoor_notice_at"] is None
+
+
+def test_birth_year_must_be_an_adults(client, login):
+    h = login("Ana")[0]
+    assert client.patch("/api/me", json={"birth_year": utcnow().year - 18}, headers=h).status_code == 200
+    r = client.patch("/api/me", json={"birth_year": utcnow().year - 17}, headers=h)
+    assert r.status_code == 422 and "18 and over" in r.json()["detail"][0]["msg"]
 
 
 def test_safety_check_stores_outcome_only(client, login):
