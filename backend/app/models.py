@@ -25,6 +25,8 @@ class User(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True)
+    # Lower case, and only ever set after a code sent there was typed in (app/login_codes.py).
+    email: Mapped[str | None] = mapped_column(String(254), unique=True, index=True)
     display_name: Mapped[str] = mapped_column(String(128))
     username: Mapped[str | None] = mapped_column(String(64))
     photo_url: Mapped[str | None] = mapped_column(String(512))
@@ -54,6 +56,19 @@ class User(Base):
     # The link's src_<name> at first sign-in, for example "ig" (app/sources.py). Never changed afterwards.
     source: Mapped[str | None] = mapped_column(String(32))
 
+    created_at: Mapped[datetime] = mapped_column(default=utcnow)
+
+
+class LoginCode(Base):
+    """A sign-in code sent by email. See app/login_codes.py for how long rows stay."""
+
+    __tablename__ = "login_codes"
+
+    id: Mapped[int] = mapped_column(primary_key=True)
+    email: Mapped[str] = mapped_column(String(254), index=True)
+    code_hash: Mapped[str] = mapped_column(String(64))
+    tries: Mapped[int] = mapped_column(default=0)
+    used_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)
 
 

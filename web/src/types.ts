@@ -16,6 +16,9 @@ export interface UserPublic {
 }
 
 export interface User extends UserPublic {
+  email: string | null
+  /** False for people who signed up by email: messages from the bot can't reach them. */
+  on_telegram: boolean
   birth_year: number | null
   resting_hr: number | null
   max_hr: number | null

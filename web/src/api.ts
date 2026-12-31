@@ -1,12 +1,15 @@
-import { startParam } from './telegram'
+import { inTelegram, startParam } from './telegram'
 import type { Meeting, MeetingCreate, MeetingSummary, Progress, User } from './types'
 
 const BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? ''
 const TOKEN_KEY = 'z2.token'
 
+/** In a browser you stay signed in until you sign out. Telegram signs in again each time, so there it's per tab. */
+const storage = () => (inTelegram() ? sessionStorage : localStorage)
+
 let token: string | null = null
 try {
-  token = sessionStorage.getItem(TOKEN_KEY)
+  token = storage().getItem(TOKEN_KEY)
 } catch {
   /* storage unavailable (private mode / some web views) — stay in memory */
 }
@@ -16,8 +19,8 @@ export const getToken = () => token
 export function setToken(t: string | null): void {
   token = t
   try {
-    if (t) sessionStorage.setItem(TOKEN_KEY, t)
-    else sessionStorage.removeItem(TOKEN_KEY)
+    if (t) storage().setItem(TOKEN_KEY, t)
+    else storage().removeItem(TOKEN_KEY)
   } catch {
     /* ignore */
   }
@@ -64,12 +67,36 @@ async function authenticate(path: string, body: Record<string, unknown>): Promis
   return out.user
 }
 
+export interface Config {
+  community_group: boolean
+  group_recap: boolean
+  email_login: boolean
+}
+
+let configRequest: Promise<Config> | null = null
+
 export const api = {
   loginTelegramWebApp: (init_data: string) => authenticate('/auth/telegram-webapp', { init_data }),
   loginTelegramWidget: (data: Record<string, unknown>) => authenticate('/auth/telegram-login', data),
   loginDev: (name: string) => authenticate('/auth/dev', { name }),
 
-  config: () => request<{ community_group: boolean; group_recap: boolean }>('GET', '/config'),
+  emailCode: (email: string) => request<void>('POST', '/auth/email/code', { email }),
+  /** Null: the code is right but they're new, so ask for a name and call this again with it. */
+  loginEmail: async (email: string, code: string, name?: string): Promise<User | null> => {
+    const out = await request<TokenOut | { needs_name: true; token: null }>('POST', '/auth/email/login', {
+      email, code, name, start: startParam(),
+    })
+    if (out.token === null) return null
+    setToken(out.token)
+    return out.user
+  },
+
+  /** Doesn't change while the app is open, so it's asked for once. */
+  config: (): Promise<Config> =>
+    (configRequest ??= request<Config>('GET', '/config').catch((e) => {
+      configRequest = null
+      throw e
+    })),
 
   me: () => request<User>('GET', '/me'),
   progress: () => request<Progress>('GET', '/me/progress'),

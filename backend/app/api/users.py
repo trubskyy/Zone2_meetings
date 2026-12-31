@@ -22,6 +22,7 @@ router = APIRouter(tags=["users"])
 
 def user_out(user: User) -> UserOut:
     out = UserOut.model_validate(user)
+    out.on_telegram = user.telegram_id is not None
     out.zones = consented_profile(user).as_dict()
     out.hr_consent = has_hr_consent(user)
     out.hr_consent_lapsed = hr_consent_lapsed(user)

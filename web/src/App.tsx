@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
-import { api, ApiError, getToken } from './api'
+import { api, ApiError, getToken, setToken } from './api'
 import { initData, inTelegram, setBackButton, startParam } from './telegram'
 import type { User } from './types'
 import Login from './components/Login'
@@ -53,13 +53,21 @@ export default function App() {
         if (inTelegram()) await afterLogin(await api.loginTelegramWebApp(initData()))
         else if (getToken()) await afterLogin(await api.me())
       } catch (e) {
-        if (inTelegram()) setError(`Sign-in failed: ${(e as Error).message}`)
+        // An expired sign-in on the web just shows the sign-in screen.
+        if (inTelegram() || !(e instanceof ApiError && e.status === 401)) setError(`Sign-in failed: ${(e as Error).message}`)
       } finally {
         setBooting(false)
       }
     }
     void boot()
   }, [afterLogin])
+
+  const signOut = () => {
+    setToken(null)
+    setUser(null)
+    setView({ name: 'list' })
+    setError(null)
+  }
 
   useEffect(() => setBackButton(view.name === 'list' ? null : () => setView({ name: 'list' })), [view])
 
@@ -88,7 +96,9 @@ export default function App() {
       {error && <p className="error">{error}</p>}
       {view.name === 'list' && <MeetingList go={setView} />}
       {view.name === 'create' && <MeetingForm go={setView} me={user} />}
-      {view.name === 'profile' && <Profile user={user} onSaved={setUser} onRetakeCheck={() => setRetakeCheck(true)} />}
+      {view.name === 'profile' && (
+        <Profile user={user} onSaved={setUser} onRetakeCheck={() => setRetakeCheck(true)} onSignOut={signOut} />
+      )}
       {view.name === 'live' && <LiveMeeting id={view.id} me={user} go={setView} onMe={setUser} />}
       {view.name === 'summary' && <Summary id={view.id} me={user} go={setView} />}
     </main>

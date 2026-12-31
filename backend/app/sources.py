@@ -6,7 +6,7 @@
 import re
 from datetime import datetime, timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
@@ -32,7 +32,7 @@ def sources_report(db: Session, now: datetime) -> str:
             func.count(User.id).filter(User.created_at >= now - timedelta(days=7)),
             func.count(User.id).filter(User.id.in_(took_part)),
         )
-        .where(User.telegram_id > 0)  # dev logins have negative ids
+        .where(or_(User.telegram_id > 0, User.email.is_not(None)))  # dev logins have negative ids
         .group_by(User.source)
         .order_by(func.count(User.id).desc(), User.source)
     ).all()

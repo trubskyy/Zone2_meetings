@@ -12,8 +12,9 @@ from app.models import User
 _bearer = HTTPBearer(auto_error=False)
 
 
-def issue_token(user_id: int, settings: Settings) -> str:
-    payload = {"sub": str(user_id), "exp": datetime.now(UTC) + timedelta(hours=settings.jwt_ttl_hours)}
+def issue_token(user_id: int, settings: Settings, ttl_hours: int | None = None) -> str:
+    expires = datetime.now(UTC) + timedelta(hours=ttl_hours or settings.jwt_ttl_hours)
+    payload = {"sub": str(user_id), "exp": expires}
     return jwt.encode(payload, settings.jwt_secret, algorithm="HS256")
 
 

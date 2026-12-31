@@ -8,7 +8,9 @@ from fastapi.staticfiles import StaticFiles
 from app.api import auth, live, meetings, users
 from app.config import Settings, get_settings
 from app.db import make_sessionmaker
+from app.emails import Mailer
 from app.live import LiveHub
+from app.login_codes import VisitorLimit
 from app.reminders import ReminderScheduler
 
 
@@ -48,6 +50,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.sessionmaker = make_sessionmaker(settings.database_url)
     app.state.hub = LiveHub()
+    app.state.mailer = Mailer(settings.resend_api_key, settings.email_from, dev=settings.dev_login)
+    app.state.code_requests = VisitorLimit()
     app.state.reminders = ReminderScheduler(
         app.state.sessionmaker,
         settings.telegram_bot_token,
@@ -74,7 +78,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @api.get("/config")
     def config():
         # What the web app needs to know about this deployment. Public, so no links or secrets.
-        return {"community_group": bool(settings.group_url), "group_recap": bool(settings.group_chat_id)}
+        return {
+            "community_group": bool(settings.group_url),
+            "group_recap": bool(settings.group_chat_id),
+            "email_login": app.state.mailer.enabled,
+        }
 
     for module in (auth, users, meetings, live):
         api.include_router(module.router)

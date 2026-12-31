@@ -2,8 +2,9 @@ import re
 from datetime import UTC, datetime
 from typing import Annotated
 
-from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, PlainSerializer, model_validator
+from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, PlainSerializer, StringConstraints, model_validator
 
+from app.login_codes import normalize_email
 from app.models import Activity, Visibility
 
 
@@ -43,9 +44,30 @@ class DevAuthIn(StartIn):
     telegram_id: int | None = None
 
 
+Email = Annotated[str, AfterValidator(normalize_email)]
+
+
+class EmailCodeIn(BaseModel):
+    email: Email
+
+
+class EmailLoginIn(StartIn):
+    email: Email
+    code: str = Field(pattern=r"^[0-9]{6}$")
+    # Asked for once the code is right, if they have no account yet.
+    name: Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=64)] | None = None
+
+
 class TokenOut(BaseModel):
     token: str
     user: "UserOut"
+
+
+class EmailLoginOut(BaseModel):
+    # The code is right, but they are new: ask for a name and send the same code again with it.
+    needs_name: bool = False
+    token: str | None = None
+    user: "UserOut | None" = None
 
 
 # --- users ---
@@ -59,6 +81,8 @@ class UserPublic(BaseModel):
 
 
 class UserOut(UserPublic):
+    email: str | None = None
+    on_telegram: bool = False  # reminders and other messages can only reach them there
     birth_year: int | None = None
     resting_hr: int | None = None
     max_hr: int | None = None
@@ -190,3 +214,4 @@ class MeetingSummary(BaseModel):
 
 
 TokenOut.model_rebuild()
+EmailLoginOut.model_rebuild()

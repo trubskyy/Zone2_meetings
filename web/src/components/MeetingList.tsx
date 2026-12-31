@@ -28,6 +28,12 @@ export function isLiveNow(m: Meeting, now = Date.now()): boolean {
   return now >= opensAt(m) && now <= start + m.duration_min * 60_000
 }
 
+/** So that nobody without Telegram joins and can't hear the others. */
+function voiceLabel(link: string | null): string {
+  if (!link) return 'No voice chat'
+  return /^https?:\/\/t\.me\//i.test(link) ? 'Voice on Telegram' : 'Voice by link'
+}
+
 /** Only you see this. Nothing before your first session, or after a streak ends. */
 function Streak({ p }: { p: Progress }) {
   return (
@@ -115,7 +121,7 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
             <div className="stack-sm">
               <h3>{m.title}</h3>
               {m.topic && <p>{m.topic}</p>}
-              <p className="muted small">{ACTIVITY_LABEL[m.activity]} · {m.duration_min} min</p>
+              <p className="muted small">{ACTIVITY_LABEL[m.activity]} · {m.duration_min} min · {voiceLabel(m.voice_link)}</p>
             </div>
             <div className="row foot">
               <span className="small grow">
