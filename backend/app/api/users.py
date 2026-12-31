@@ -63,6 +63,12 @@ def update_me(
     return out
 
 
+@router.post("/me/adult", response_model=UserOut)
+def confirm_adult(user: User = Depends(current_user), db: Session = Depends(get_db)):
+    user.adult_confirmed_at = user.adult_confirmed_at or utcnow()
+    return _save(db, user)
+
+
 @router.post("/me/safety-check", response_model=UserOut)
 def safety_check(body: SafetyCheckIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     record_safety_check(user, body.needs_clearance)

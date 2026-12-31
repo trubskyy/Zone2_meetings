@@ -113,6 +113,7 @@ export const api = {
   me: () => request<User>('GET', '/me'),
   progress: () => request<Progress>('GET', '/me/progress'),
   updateMe: (patch: Partial<User>) => request<User>('PATCH', '/me', patch),
+  confirmAdult: () => request<User>('POST', '/me/adult'),
   /** Sends only the outcome of the self-check, never the answers. */
   safetyCheck: (needs_clearance: boolean) => request<User>('POST', '/me/safety-check', { needs_clearance }),
   setHrConsent: (granted: boolean) => request<User>('PUT', '/me/hr-consent', { granted }),
