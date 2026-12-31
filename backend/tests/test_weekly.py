@@ -146,7 +146,7 @@ def test_trying_the_room_early_is_not_taking_part(client, login, starts_in, seco
     now = time.monotonic()
     p.record(effort="conversational", now=now)
     p.record(effort="conversational", now=now + 12)
-    assert p.tracked_s == seconds
+    assert p.tracked_s == pytest.approx(seconds)
 
 
 def test_joining_without_taking_part_does_not_count(db):
