@@ -94,6 +94,8 @@ class Meeting(Base):
     voice_link: Mapped[str | None] = mapped_column(String(512))
     # The host called it off. The row stays, so people who joined can be told and still see it.
     cancelled_at: Mapped[datetime | None]
+    # Set when the group is told that it's about to start.
+    announced_at: Mapped[datetime | None]
     # Set when the recap is posted in the group, or skipped.
     recap_at: Mapped[datetime | None]
     created_at: Mapped[datetime] = mapped_column(default=utcnow)

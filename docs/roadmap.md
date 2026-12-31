@@ -32,6 +32,7 @@ Run **Zone 2 Club** by hand. See the community playbook in the company repo ([`c
 - [x] Cancel a session you host: everyone who joined is told on Telegram
 - [x] Join attribution: a link's `src_<name>` is stored at first sign-in, see [deploy.md](deploy.md)
 - [x] Streaks (weeks in a row with a session) and a private weekly "Zone 2 minutes" message on Mondays (still to check on a real phone)
+- [x] Message in the group 15 minutes before a public session, with a button into it (needs `Z2_GROUP_CHAT_ID`; still to check on a real phone)
 - [x] Session recap in the group: who took part, total Zone 2 minutes (needs `Z2_GROUP_CHAT_ID`, see [deploy.md](deploy.md))
 - [ ] Sign in by email with a six-digit code: built, off until `Z2_RESEND_API_KEY` is set, see [deploy.md](deploy.md)
 - [ ] Link a Telegram and an email account; delete my account

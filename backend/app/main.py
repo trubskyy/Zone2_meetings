@@ -57,6 +57,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         settings.telegram_bot_token,
         settings.web_app_url,
         group_chat_id=settings.group_chat_id,
+        group_url=settings.group_url,
         app_short_name=settings.telegram_app_short_name,
         unsaved_totals=app.state.hub.unsaved_totals,
         weekly_messages=True,

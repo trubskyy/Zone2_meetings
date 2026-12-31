@@ -1,4 +1,4 @@
-"""The recap in the Telegram group. Nothing here talks to Telegram."""
+"""What the bot posts in the Telegram group: the start message and the recap. Nothing here talks to Telegram."""
 
 import asyncio
 from datetime import timedelta
@@ -10,7 +10,7 @@ from app.api import live
 from app.db import make_sessionmaker, utcnow
 from app.main import create_app
 from app.models import Attendance, Meeting, User, Visibility
-from app.recap import recap_text
+from app.recap import recap_text, start_text
 from app.reminders import MAX_SLEEP_S, RETRY_S, ReminderScheduler
 
 GROUP = -100123
@@ -214,3 +214,76 @@ def test_live_room_reports_unsaved_time(client, login, monkeypatch):
         assert hub.unsaved_totals(mid) == {user["id"]: (90.0, 60.0)}
     assert while_saving == [{user["id"]: (90.0, 60.0)}]
     assert hub.unsaved_totals(mid) == {}
+
+
+def upcoming(minutes, **meeting):
+    return Meeting(
+        title="Easy Hour",
+        starts_at=utcnow() + timedelta(minutes=minutes),
+        host=User(id=1, telegram_id=1, display_name="Ana"),
+        **meeting,
+    )
+
+
+@pytest.mark.parametrize("minutes, when", [(15, "starts in 15 minutes"), (0.5, "starts in 1 minute"), (-5, "is on now")])
+def test_group_is_told_once_when_a_session_is_about_to_start(db, scheduler, telegram, minutes, when):
+    m = save(db, upcoming(minutes))
+    run(scheduler)
+    run(scheduler)
+    [(chat, text, url)] = telegram.sent
+    assert chat == GROUP and url == f"https://t.me/RozomoveBot/app?startapp=m{m.id}"
+    assert text.startswith(f"Easy Hour {when}.") and "voice chat" not in text
+
+
+@pytest.mark.parametrize(
+    "minutes, meeting",
+    [(20, {}), (-11, {}), (10, {"visibility": Visibility.private}), (10, {"cancelled_at": utcnow()})],
+    ids=["too early", "started long ago", "private", "cancelled"],
+)
+def test_group_is_not_told(db, scheduler, telegram, minutes, meeting):
+    save(db, upcoming(minutes, **meeting))
+    run(scheduler)
+    assert telegram.sent == []
+
+
+def test_start_message_only_mentions_the_groups_own_voice_chat():
+    here, now = "https://t.me/+abc", utcnow()
+    assert "voice chat is here" in start_text(upcoming(5, voice_link=here), now, here)
+    assert "voice chat" not in start_text(upcoming(5, voice_link="https://meet.example/x"), now, here)
+    assert "voice chat" not in start_text(upcoming(5), now, "")
+
+
+def test_start_message_title_cannot_mention_anyone():
+    m = upcoming(5)
+    m.title = "Ride\n@someone"
+    assert start_text(m, utcnow(), "").startswith("Ride @\u200bsomeone starts")
+
+
+def test_start_message_is_retried_only_when_telegram_was_unreachable(db, scheduler, telegram):
+    m = save(db, upcoming(10))
+    telegram.errors = [NetworkError("down")]
+    assert run(scheduler) == RETRY_S and telegram.sent == []
+    run(scheduler)
+    assert len(telegram.sent) == 1
+    db.refresh(m)
+    assert m.announced_at is not None and m.recap_at is None
+
+
+def test_group_is_not_told_if_cancelled_meanwhile(db, scheduler, telegram, monkeypatch):
+    m = save(db, upcoming(10))
+    found = scheduler._starting
+
+    def then_cancelled(now):
+        due = found(now)
+        m.cancelled_at = utcnow()
+        db.commit()
+        return due
+
+    monkeypatch.setattr(scheduler, "_starting", then_cancelled)
+    run(scheduler)
+    assert telegram.sent == []
+
+
+def test_wakes_up_for_the_start_message(db, scheduler):
+    save(db, upcoming(60))
+    assert run(scheduler) == pytest.approx(45 * 60, abs=5)

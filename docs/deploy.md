@@ -29,7 +29,7 @@ gh secret set FLY_API_TOKEN
 |---|---|
 | `Z2_DATABASE_URL` (Neon's direct connection string), `Z2_JWT_SECRET`, `Z2_TELEGRAM_BOT_TOKEN` | Fly secrets (`fly secrets set`). Changing the JWT secret signs everyone out. |
 | `Z2_GROUP_URL` (community group link: in the `/start` reply, and the default voice chat of public sessions), `Z2_OLD_TELEGRAM_BOT_TOKEN` (a retired bot, which then replies "we've moved") | Fly secrets, optional |
-| `Z2_GROUP_CHAT_ID` (numeric ID of the community group). After a public session the bot posts a recap there; without it, no recaps | Fly secret, optional. Add the bot to the group, send `/chatid` there, then `fly secrets set Z2_GROUP_CHAT_ID=<id>`. The ID changes if Telegram turns the group into a supergroup |
+| `Z2_GROUP_CHAT_ID` (numeric ID of the community group). The bot tells the group when a public session is about to start and posts a recap afterwards; without it, neither | Fly secret, optional. Add the bot to the group, send `/chatid` there, then `fly secrets set Z2_GROUP_CHAT_ID=<id>`. The ID changes if Telegram turns the group into a supergroup |
 | `Z2_RESEND_API_KEY` (sign-in by email; without it the form isn't shown) | Fly secret, optional. See below |
 | `Z2_WEB_APP_URL`, `Z2_TELEGRAM_APP_SHORT_NAME`, `Z2_CORS_ORIGINS`, `VITE_TELEGRAM_*` (public build args) | `fly.toml` |
 | `Z2_WEB_DIST` | the Dockerfile |

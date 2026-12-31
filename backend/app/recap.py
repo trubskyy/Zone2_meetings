@@ -1,14 +1,18 @@
-"""The message the Telegram group gets after a public session: who took part and their total Zone 2 minutes.
+"""What the Telegram group is told about a public session: that it's about to start, and afterwards a recap of who
+took part and their total Zone 2 minutes.
 
 Sent by the loop in app/reminders.py. Never one person's minutes, and never anything about heart rate.
 """
 
+import math
 import re
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 from app.models import Meeting
 
+# Still worth telling the group about a session that started this long ago.
+LATE_START = timedelta(minutes=10)
 # Time to finish up and close the app after the planned end.
 GRACE = timedelta(minutes=10)
 # Too late to be worth posting, for example after an outage.
@@ -32,6 +36,13 @@ def _plain(text: str) -> str:
     """One line, with invisible breaks where Telegram would make a mention or a link: anyone can pick these texts."""
     text = " ".join(text.split()).replace("@", "@\u200b").replace("://", ":\u200b//")
     return re.sub(r"(?<=\w)\.(?=\w)", ".\u200b", text)
+
+
+def start_text(m: Meeting, now: datetime, group_url: str) -> str:
+    minutes = math.ceil((m.starts_at - now).total_seconds() / 60)
+    when = f"starts in {minutes} minute{'' if minutes == 1 else 's'}" if minutes > 0 else "is on now"
+    where = "The voice chat is here in the group. " if group_url and m.voice_link == group_url else ""
+    return f"{_plain(m.title)} {when}.\n\n{where}Tap below to open the session in the app, also to get back to it."
 
 
 def recap_text(m: Meeting, live: dict[int, tuple[float, float]]) -> str | None:
