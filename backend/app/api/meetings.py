@@ -12,6 +12,7 @@ from app.config import Settings
 from app.consent import shares_hr
 from app.db import get_db, utcnow
 from app.models import MAX_DURATION_MIN, Attendance, Meeting, User, Visibility
+from app.recap import MIN_S
 from app.schemas import AttendanceOut, JoinIn, MeetingCreate, MeetingOut, MeetingSummary, UserPublic
 
 router = APIRouter(prefix="/meetings", tags=["meetings"])
@@ -195,10 +196,10 @@ def meeting_summary(meeting_id: int, user: User = Depends(current_user), db: Ses
             if not shares_hr(a.user):
                 out.avg_hr = None
         attendees.append(out)
-    in_zone2 = [a for a in m.attendances if a.zone2_seconds > 0]
-    # If only one other person was in Zone 2, the total would be their own minutes. The same rule as in the group recap.
-    hide_total = len(in_zone2) == 1 and in_zone2[0].user_id != user.id
-    total = sum(a.zone2_seconds for a in in_zone2) / 60
+    in_zone2 = [a for a in m.attendances if a.zone2_seconds >= MIN_S]
+    # With fewer than two people in Zone 2, the total would be one person's own minutes. Same rule as the group recap.
+    hide_total = len(in_zone2) < 2 and any(a.zone2_seconds > 0 and a.user_id != user.id for a in m.attendances)
+    total = sum(a.zone2_seconds for a in m.attendances) / 60
     return MeetingSummary(
         meeting=meeting_out(m, user),
         attendees=attendees,

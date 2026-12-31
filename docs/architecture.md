@@ -337,7 +337,7 @@ The server closes the socket with **4401** (not signed in), **4403** (hasn't joi
 1. **Others see the zone, not BPM,** unless the person turned on `share_bpm`. Enforced in `LiveParticipant.public_state()` and `meeting_summary()`.
 2. **No heart rate without consent.** New code that touches it uses `has_hr_consent`, `consented_profile` or `shares_hr`.
 3. **Raw heart-rate readings are never saved,** and self-check answers never leave the device.
-4. **Nobody sees another person's minutes.** The group recap and the session summary show totals.
+4. **Nobody sees another person's minutes.** The group recap and the session summary show totals, and only if at least two people were in Zone 2. If it was exactly two, each of them can still work out the other's minutes from the total.
 5. **One machine per process.** Live rooms are in memory, and Telegram allows one poller per bot token.
 6. **Nothing polls the database when idle.** An always-awake Neon runs past the free plan's compute hours.
 7. **Never log the bot token, an email address or a sign-in code.** Telegram error messages and request URLs can contain the token.

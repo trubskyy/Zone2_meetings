@@ -233,6 +233,10 @@ def test_summary_shows_who_took_part_but_never_one_persons_minutes(client, login
         db.commit()
     assert summary(guest) == (2, None)  # Bo took part, but only Ana was in Zone 2
     with client.app.state.sessionmaker() as db:
+        db.query(Attendance).filter(Attendance.user_id != me["id"]).update({"zone2_seconds": 3})
+        db.commit()
+    assert summary(guest) == (2, None)  # a few seconds don't hide whose minutes they are
+    with client.app.state.sessionmaker() as db:
         db.query(Attendance).filter(Attendance.user_id != me["id"]).update({"zone2_seconds": 60})
         db.commit()
     assert summary(guest) == (2, 2)
