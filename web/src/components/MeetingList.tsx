@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { allowReminders, haptic } from '../telegram'
-import type { Meeting } from '../types'
+import type { Meeting, Progress } from '../types'
 import type { View } from '../App'
 import { ACTIVITY_LABEL } from '../zones'
 import ZoneBars from './ZoneBars'
@@ -25,10 +25,29 @@ export function isLiveNow(m: Meeting, now = Date.now()): boolean {
   return now >= start - 10 * 60_000 && now <= start + m.duration_min * 60_000
 }
 
+/** Only you see this. Nothing before your first session, or after a streak ends. */
+function Streak({ p }: { p: Progress }) {
+  return (
+    <p className="streak">
+      <strong>{p.streak === 1 ? '1 week' : `${p.streak} weeks in a row`}</strong>
+      <span className="small">
+        {p.sessions
+          ? `This week: ${p.sessions} ${p.sessions === 1 ? 'session' : 'sessions'}, ${p.zone2_minutes} Zone 2 min`
+          : `Join a session this week to make it ${p.streak + 1} in a row`}
+      </span>
+    </p>
+  )
+}
+
 export default function MeetingList({ go }: { go: (v: View) => void }) {
   const [mine, setMine] = useState(false)
   const [meetings, setMeetings] = useState<Meeting[] | null>(null)
+  const [progress, setProgress] = useState<Progress | null>(null)
   const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    api.progress().then(setProgress, () => {}) // the list matters more than the streak
+  }, [])
 
   useEffect(() => {
     setMeetings(null)
@@ -51,6 +70,7 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
   return (
     <section className="stack">
       <h2>Sessions</h2>
+      {progress !== null && progress.streak > 0 && <Streak p={progress} />}
       <div className="row">
         <div className="tabs">
           <button className={!mine ? 'active' : ''} onClick={() => setMine(false)}>

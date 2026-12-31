@@ -173,9 +173,10 @@ def test_posts_minutes_that_are_not_saved_yet(db, scheduler, telegram):
     assert "logged 50 Zone 2 minutes" in telegram.sent[0][1]
 
 
-def test_looks_again_if_someone_leaves_meanwhile(db, scheduler, telegram):
+@pytest.mark.parametrize("after", [{}, {2: (0.0, 0.0)}, {2: (3.0, 3.0)}], ids=["left", "back", "back and moving"])
+def test_looks_again_if_someone_leaves_meanwhile(db, scheduler, telegram, after):
     m = save(db, ended(11, [("Ana", 30), ("Bo", 0)]))
-    snapshots = [{2: (1500.0, 1200.0)}, {}]  # in the room before the database was read, saved after
+    snapshots = [{2: (1500.0, 1200.0)}, after]  # in the room before the database was read, saved after
     scheduler._unsaved_totals = lambda meeting_id: snapshots.pop(0) if snapshots else {}
     assert run(scheduler) == RETRY_S and telegram.sent == []
     m.attendances[1].tracked_seconds, m.attendances[1].zone2_seconds = 1500, 1200

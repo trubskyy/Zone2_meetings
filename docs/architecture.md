@@ -72,6 +72,7 @@ backend/
     consent.py      heart-rate consent rules
     reminders.py    Telegram messages: reminders 15 minutes before, and cancelled sessions
     recap.py        text of the group's recap after a public session
+    weekly.py       your own weeks: streak, and the text of the Monday message
     links.py        links into Telegram
     sources.py      which channel brought people: src_<name> links and the report
     bot.py          the Telegram bot
@@ -180,9 +181,16 @@ It sleeps instead of polling so that the Neon database can suspend when nobody u
 
 - It names people who took part for at least a minute, by first name. People who turned off `name_in_recap` are only counted.
 - It shows the group's total Zone 2 minutes, never one person's. If only one person was in Zone 2, the total is left out, because it would be theirs. With fewer than two people taking part, nothing is posted.
-- Minutes of people still in the room aren't saved yet, so they are read from `LiveHub.unsaved_totals`. If someone is saved while the recap is being built, it is tried again 30 seconds later.
+- Minutes of people still in the room aren't saved yet, so they are read from `LiveHub.unsaved_totals`. If someone is saved while the recap is being built, even if they are already back in the room, it is tried again 30 seconds later.
 - Titles and names are cleaned, so nobody can use the bot to post links or mentions.
 - A recap more than 3 hours late, for example after an outage, is dropped.
+
+### Streaks and the weekly message: `weekly.py`
+
+A week counts if you took part in a session for at least a minute. The streak is the number of such weeks in a row. Weeks run Monday to Sunday in **UTC**, by the session's start time, because we don't store time zones.
+
+- **In the app:** `GET /me/progress` returns your streak and this week so far. The session list shows it, only to you. Before this week's first session, it shows the streak that last week ended with.
+- **On Telegram:** from Monday 08:00 UTC, the reminder loop sends each person who took part last week their sessions, Zone 2 minutes and streak. `User.week_told_at` is claimed before sending. People can turn it off (`weekly_message`). After an outage it is still sent until 20:00 UTC, then dropped.
 
 ### Sources: `sources.py`
 
@@ -253,7 +261,7 @@ One `User` hosts many `Meeting`s. An `Attendance` links one user to one meeting,
 
 | Table | Fields |
 |---|---|
-| **User** | Identity: `telegram_id`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Group recap: `name_in_recap`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`<br/>`source` (from the link at first sign-in), `created_at` |
+| **User** | Identity: `telegram_id`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Messages: `name_in_recap`, `weekly_message`, `week_told_at`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`<br/>`source` (from the link at first sign-in), `created_at` |
 | **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `cancelled_at`, `recap_at`, `created_at` |
 | **Attendance** | `meeting_id`, `user_id`, `joined_at`, `left_at`, `reminded_at`, `cancel_told_at`, `samples` (heart-rate readings counted), `avg_hr`, `tracked_seconds`, `zone2_seconds` |
 
@@ -267,6 +275,7 @@ Everything is under `/api`. All routes need the token except sign-in, `/health` 
 |---|---|
 | `POST /auth/telegram-webapp`, `/auth/telegram-login`, `/auth/dev` | Sign in; returns a token and the user |
 | `GET /me`, `PATCH /me` | Read or change your profile |
+| `GET /me/progress` | Your streak and this week so far |
 | `POST /me/safety-check` | Save the self-check outcome |
 | `PUT /me/hr-consent` | Allow or withdraw heart-rate use |
 | `POST /me/outdoor-notice` | Mark the outdoor notice as seen |
@@ -325,6 +334,7 @@ The server closes the socket with **4401** (not signed in), **4403** (hasn't joi
 | `test_zones.py` | Zone maths |
 | `test_reminders.py` | Who is reminded or told of a cancellation, retries, sleeping and waking |
 | `test_recap.py` | What the group recap says, when it is posted, and its privacy |
+| `test_weekly.py` | Streaks, and who gets the Monday message and when |
 | `test_sources.py` | `src_` links and the report |
 | `test_bot.py` | Bot replies and buttons |
 | `test_deploy.py` | Migrations match the models; serving the web app |
