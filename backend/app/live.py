@@ -8,12 +8,16 @@ to the zone of the previous reading, capped at MAX_GAP_S so a dropped client doe
 import asyncio
 import time
 from dataclasses import dataclass, field
+from datetime import timedelta
 
 from fastapi import WebSocket
 
 from app.zones import EFFORT_ZONES, ZoneProfile
 
 MAX_GAP_S = 15.0
+# Earlier than this before the start, people are only trying things out: they see their zone, but no time is counted.
+# The same 10 minutes as isLiveNow in the web app.
+WARM_UP = timedelta(minutes=10)
 
 
 @dataclass
@@ -28,6 +32,7 @@ class LiveParticipant:
     bpm: int | None = None
     source: str | None = None  # "hr" | "effort"
     last_ts: float | None = None
+    counts_from: float = float("-inf")  # on the time.monotonic() clock, like last_ts
     tracked_s: float = 0.0
     zone2_s: float = 0.0
     hr_sum: float = 0.0
@@ -36,7 +41,7 @@ class LiveParticipant:
     def record(self, *, bpm: int | None = None, effort: str | None = None, now: float | None = None) -> None:
         now = time.monotonic() if now is None else now
         if self.last_ts is not None and self.zone is not None:
-            dt = min(now - self.last_ts, MAX_GAP_S)
+            dt = max(min(now - self.last_ts, MAX_GAP_S, now - self.counts_from), 0.0)
             self.tracked_s += dt
             if self.zone == 2:
                 self.zone2_s += dt
@@ -45,8 +50,9 @@ class LiveParticipant:
         if bpm is not None:
             self.bpm, self.source = bpm, "hr"
             self.zone = self.profile.classify(bpm)
-            self.hr_sum += bpm
-            self.hr_samples += 1
+            if now >= self.counts_from:
+                self.hr_sum += bpm
+                self.hr_samples += 1
         elif effort is not None:
             self.bpm, self.source = None, "effort"
             self.zone = EFFORT_ZONES[effort]

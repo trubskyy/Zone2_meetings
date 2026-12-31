@@ -1,3 +1,5 @@
+import time
+
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect
 from fastapi.concurrency import run_in_threadpool
 from sqlalchemy import select
@@ -5,7 +7,7 @@ from sqlalchemy import select
 from app.auth.tokens import decode_token
 from app.consent import consented_profile, has_hr_consent, shares_hr
 from app.db import utcnow
-from app.live import LiveHub, LiveParticipant
+from app.live import WARM_UP, LiveHub, LiveParticipant
 from app.models import Attendance, Meeting, User
 from app.zones import EFFORT_ZONES
 
@@ -80,7 +82,8 @@ def _load_participant(sessionmaker, meeting_id: int, user_id: int | None) -> Liv
         )
         if joined is None:
             return CLOSE_NOT_JOINED
-        if db.get(Meeting, meeting_id).cancelled_at is not None:
+        meeting = db.get(Meeting, meeting_id)
+        if meeting.cancelled_at is not None:
             return CLOSE_CANCELLED
         return LiveParticipant(
             user_id=user.id,
@@ -88,6 +91,7 @@ def _load_participant(sessionmaker, meeting_id: int, user_id: int | None) -> Liv
             profile=consented_profile(user),
             share_bpm=shares_hr(user),
             hr_allowed=has_hr_consent(user),
+            counts_from=time.monotonic() + (meeting.starts_at - WARM_UP - utcnow()).total_seconds(),
         )
 
 

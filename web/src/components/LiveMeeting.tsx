@@ -8,6 +8,7 @@ import { useLive } from '../useLive'
 import { ACTIVITY_LABEL, EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
 import Avatar from './Avatar'
 import ExitSession from './ExitSession'
+import { opensAt } from './MeetingList'
 import ZoneBars from './ZoneBars'
 import { NOT_MEDICAL, OUTDOOR_NOTICE } from '../consentText'
 
@@ -50,6 +51,16 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
 
   useEffect(() => () => sensorRef.current?.disconnect(), [])
 
+  // Too early for minutes to count. Checked again now and then, for people who wait here.
+  const [early, setEarly] = useState(false)
+  useEffect(() => {
+    if (!meeting) return
+    const check = () => setEarly(Date.now() < opensAt(meeting))
+    check()
+    const t = window.setInterval(check, 5000)
+    return () => window.clearInterval(t)
+  }, [meeting])
+
   const self = participants.find((p) => p.user_id === me.id)
   const others = participants.filter((p) => p.user_id !== me.id)
 
@@ -89,7 +100,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
 
   const finish = () => {
     sensorRef.current?.disconnect()
-    go({ name: 'summary', id })
+    go(early ? { name: 'list' } : { name: 'summary', id })
   }
 
   const ackOutdoor = () => {
@@ -133,6 +144,11 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
         {meeting.topic && <p className="muted">{meeting.topic}</p>}
       </div>
 
+      {early && (
+        <p className="notice small" role="note">
+          You're early, so feel free to try things out. Your minutes count from 10 minutes before the start.
+        </p>
+      )}
       {showOutdoor && (
         <div className="notice stack-sm" role="note">
           <strong>{OUTDOOR_NOTICE[0]}</strong>
@@ -227,7 +243,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
         {sensorError && <p className="error small">{sensorError}</p>}
       </div>
 
-      <button onClick={finish}>Finish session</button>
+      <button onClick={finish}>{early ? 'Back to sessions' : 'Finish session'}</button>
       <ExitSession meeting={meeting} isHost={meeting.host.id === me.id} tracking={zone !== null}
         onExit={() => { sensorRef.current?.disconnect(); go({ name: 'list' }) }} />
       {groupRecap && meeting.visibility === 'public' && (
