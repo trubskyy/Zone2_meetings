@@ -244,7 +244,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
       </div>
 
       <button onClick={finish}>{early ? 'Back to sessions' : 'Finish session'}</button>
-      <ExitSession meeting={meeting} isHost={meeting.host.id === me.id} tracking={zone !== null}
+      <ExitSession meeting={meeting} isHost={meeting.host.id === me.id}
         onExit={() => { sensorRef.current?.disconnect(); go({ name: 'list' }) }} />
       {groupRecap && meeting.visibility === 'public' && (
         <p className="muted small">

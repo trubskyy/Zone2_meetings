@@ -7,13 +7,11 @@ import { isLiveNow } from './MeetingList'
 interface Props {
   meeting: Meeting
   isHost: boolean
-  /** They have a reading in this session, so leaving would delete minutes. */
-  tracking: boolean
   onExit: () => void
 }
 
 /** Before the start: guests can give up their place, and the host can cancel the session for everyone. */
-export default function ExitSession({ meeting, isHost, tracking, onExit }: Props) {
+export default function ExitSession({ meeting, isHost, onExit }: Props) {
   const [confirming, setConfirming] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -50,7 +48,7 @@ export default function ExitSession({ meeting, isHost, tracking, onExit }: Props
           <>
             Give up your place? You won't get a reminder.{' '}
             {meeting.visibility === 'private' ? 'To come back, you need the invite link.' : 'You can join again any time.'}
-            {(tracking || isLiveNow(meeting)) && ' Minutes from before the start are deleted; Finish session keeps them.'}
+            {isLiveNow(meeting) && ' Minutes from before the start are deleted; Finish session keeps them.'}
           </>
         )}
       </p>
