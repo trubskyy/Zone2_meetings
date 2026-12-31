@@ -322,9 +322,10 @@ Client → server:
 Server → everyone in the room, after each change:
 ```json
 {"type": "state", "participants": [
-  {"user_id": 1, "name": "Ana", "zone": 2, "bpm": null, "source": "effort", "zone2_pct": 87}
+  {"user_id": 1, "name": "Ana", "zone": 2, "bpm": null, "zone2_pct": 87}
 ]}
 ```
+`zone2_pct` is there only in your own entry, because others could work out your minutes from it.
 
 Server → only the sender, if a message was refused: `{"type": "error", "detail": "..."}`.
 
@@ -337,7 +338,7 @@ The server closes the socket with **4401** (not signed in), **4403** (hasn't joi
 1. **Others see the zone, not BPM,** unless the person turned on `share_bpm`. Enforced in `LiveParticipant.public_state()` and `meeting_summary()`.
 2. **No heart rate without consent.** New code that touches it uses `has_hr_consent`, `consented_profile` or `shares_hr`.
 3. **Raw heart-rate readings are never saved,** and self-check answers never leave the device.
-4. **Nobody sees another person's minutes.** The group recap and the session summary show totals, and only if at least two people were in Zone 2. If it was exactly two, each of them can still work out the other's minutes from the total.
+4. **Nobody sees another person's minutes.** The group recap and the session summary show totals, and only if at least two people were in Zone 2. If it was exactly two, each of them can still work out the other's minutes from the total. The live room sends `zone2_pct` only to the person it's about. `UserPublic` holds a name and nothing from Telegram.
 5. **One machine per process.** Live rooms are in memory, and Telegram allows one poller per bot token.
 6. **Nothing polls the database when idle.** An always-awake Neon runs past the free plan's compute hours.
 7. **Never log the bot token, an email address or a sign-in code.** Telegram error messages and request URLs can contain the token.

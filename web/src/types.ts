@@ -11,11 +11,11 @@ export interface ZoneBound {
 export interface UserPublic {
   id: number
   display_name: string
-  username: string | null
-  photo_url: string | null
 }
 
 export interface User extends UserPublic {
+  username: string | null
+  photo_url: string | null
   email: string | null
   /** False for people who signed up by email: messages from the bot can't reach them. */
   on_telegram: boolean
@@ -73,10 +73,10 @@ export interface MeetingCreate {
 
 export interface Attendance {
   user: UserPublic
-  joined_at: string
+  joined_at: string | null
   left_at: string | null
   avg_hr: number | null
-  /** Null for other people: their minutes are only in the total. */
+  /** Null for other people, like the two times above: their minutes are only in the total. */
   tracked_seconds: number | null
   zone2_seconds: number | null
 }
@@ -95,6 +95,6 @@ export interface LiveParticipant {
   name: string
   zone: number | null
   bpm: number | null
-  source: 'hr' | 'effort' | null
-  zone2_pct: number | null
+  /** Only sent about yourself. */
+  zone2_pct?: number | null
 }

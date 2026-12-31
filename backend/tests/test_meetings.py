@@ -264,6 +264,35 @@ def test_turning_off_sharing_reaches_a_running_live_room(client, login, consent)
         assert ws.receive_json()["participants"][0]["bpm"] is None
 
 
+def test_others_get_only_a_name_and_a_zone(client, login):
+    (host, host_token, host_user), (guest, guest_token, guest_user) = login("Ana"), login("Bo")
+    with client.app.state.sessionmaker() as db:
+        for u in db.query(User):
+            u.username, u.photo_url = f"tg_{u.display_name}", "https://t.me/photo.jpg"
+        db.commit()
+    mid = _create(client, host)["id"]
+    client.post(f"/api/meetings/{mid}/join", json={}, headers=guest)
+    url = f"/api/meetings/{mid}/live?token="
+    with client.websocket_connect(url + host_token) as a:
+        a.receive_json()
+        with client.websocket_connect(url + guest_token) as b:
+            a.receive_json(), b.receive_json()
+            b.send_json({"type": "effort", "level": "conversational"})
+            for ws, me in ((a, host_user), (b, guest_user)):
+                for p in ws.receive_json()["participants"]:
+                    own = {"zone2_pct"} if p["user_id"] == me["id"] else set()
+                    assert set(p) == {"user_id", "name", "zone", "bpm"} | own
+
+    person = {"id", "display_name"}
+    assert all(set(m["host"]) == person for m in client.get("/api/meetings", headers=guest).json())
+    summary = client.get(f"/api/meetings/{mid}/summary", headers=guest).json()
+    assert all(set(x["user"]) == person for x in summary["attendees"])
+    theirs, own = sorted(summary["attendees"], key=lambda x: x["user"]["id"] == guest_user["id"])
+    assert own["joined_at"] and own["left_at"]
+    assert all(value is None for field, value in theirs.items() if field != "user")
+    assert client.get("/api/me", headers=host).json()["username"] == "tg_Ana"  # your own
+
+
 def test_time_stops_counting_well_after_the_end():
     p = LiveParticipant(1, "Ana", zone_profile(), share_bpm=False, counts_until=100)
     for now in (90, 95, 103, 106):

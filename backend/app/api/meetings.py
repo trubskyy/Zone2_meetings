@@ -191,8 +191,9 @@ def meeting_summary(meeting_id: int, user: User = Depends(current_user), db: Ses
     for a in m.attendances:
         out = AttendanceOut.model_validate(a)
         if a.user_id != user.id:
-            # Their minutes are theirs; others see the total. Average HR only if they opted in to sharing.
-            out.tracked_seconds = out.zone2_seconds = None
+            # Their minutes are theirs, and so is when they came and went; others see the total.
+            # Average HR only if they opted in to sharing.
+            out.joined_at = out.left_at = out.tracked_seconds = out.zone2_seconds = None
             if not shares_hr(a.user):
                 out.avg_hr = None
         attendees.append(out)

@@ -73,14 +73,15 @@ class EmailLoginOut(BaseModel):
 # --- users ---
 
 class UserPublic(BaseModel):
+    """What other people get about someone. Add only what a screen shows."""
     model_config = ConfigDict(from_attributes=True)
     id: int
     display_name: str
-    username: str | None = None
-    photo_url: str | None = None
 
 
 class UserOut(UserPublic):
+    username: str | None = None
+    photo_url: str | None = None
     email: str | None = None
     on_telegram: bool = False  # reminders and other messages can only reach them there
     birth_year: int | None = None
@@ -203,9 +204,9 @@ class JoinIn(BaseModel):
 class AttendanceOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
     user: UserPublic
-    joined_at: UtcDatetime
-    left_at: UtcDatetime | None
     # Your own; null for everyone else, except avg_hr if they share their heart rate.
+    joined_at: UtcDatetime | None
+    left_at: UtcDatetime | None
     avg_hr: float | None
     tracked_seconds: float | None
     zone2_seconds: float | None
