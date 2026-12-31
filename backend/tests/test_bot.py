@@ -125,12 +125,14 @@ def test_start_hands_the_source_to_the_app(monkeypatch, tmp_path, payload, query
     assert button.web_app.url == "https://app.example" + query
 
 
-def test_sessions_leaves_out_cancelled_ones(monkeypatch, tmp_path):
+def test_sessions_leaves_out_cancelled_and_finished_ones(monkeypatch, tmp_path):
     url = f"sqlite:///{tmp_path}/bot.db"
     with make_sessionmaker(url)() as db:
         host, soon = User(telegram_id=1, display_name="Ana"), utcnow() + timedelta(hours=1)
         db.add(Meeting(title="Easy Hour", host=host, starts_at=soon))
         db.add(Meeting(title="Coffee Ride", host=host, starts_at=soon, cancelled_at=utcnow()))
+        db.add(Meeting(title="Still on", host=host, starts_at=utcnow() - timedelta(minutes=80), duration_min=90))
+        db.add(Meeting(title="Over", host=host, starts_at=utcnow() - timedelta(minutes=20), duration_min=10))
         db.commit()
     settings = Settings(_env_file=None, telegram_bot_token="1:new", database_url=url)
     monkeypatch.setattr(bot, "get_settings", lambda: settings)
@@ -139,7 +141,8 @@ def test_sessions_leaves_out_cancelled_ones(monkeypatch, tmp_path):
     update = SimpleNamespace(effective_message=message, effective_chat=SimpleNamespace(type="private"))
     asyncio.run(handler.callback(update, None))
     text = message.reply_text.call_args.args[0]
-    assert "Easy Hour" in text and "Coffee Ride" not in text
+    assert "Easy Hour" in text and "Still on" in text
+    assert "Coffee Ride" not in text and "Over" not in text
 
 
 def test_chatid_shows_the_groups_id(monkeypatch, tmp_path):

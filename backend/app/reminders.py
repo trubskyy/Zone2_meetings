@@ -20,7 +20,7 @@ from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, Tele
 
 from app.db import utcnow
 from app.links import app_link
-from app.models import Attendance, Meeting, User, Visibility
+from app.models import MAX_DURATION_MIN, Attendance, Meeting, User, Visibility
 from app.recap import GRACE, STALE, Recap, recap_due_at, recap_text
 from app.weekly import WeekMessage, messages_due, next_send_at
 
@@ -30,8 +30,8 @@ LEAD = timedelta(minutes=15)
 RETRY_S = 30.0
 # Look again now and then even if nothing is due, in case a session was added outside the API.
 MAX_SLEEP_S = 6 * 3600.0
-# A recap can still be ahead of a session that started this long ago (4 hours is the longest session).
-RECAP_REACH = timedelta(hours=4) + GRACE + STALE
+# A recap can still be ahead of a session that started this long ago.
+RECAP_REACH = timedelta(minutes=MAX_DURATION_MIN) + GRACE + STALE
 
 
 @dataclass(frozen=True)

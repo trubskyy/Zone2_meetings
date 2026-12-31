@@ -26,6 +26,13 @@ export function setToken(t: string | null): void {
   }
 }
 
+let signedOut: (() => void) | null = null
+
+/** Called when the server no longer accepts our sign-in, for example after it expired. */
+export function onSignedOut(cb: () => void): void {
+  signedOut = cb
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message)
@@ -41,7 +48,10 @@ async function request<T>(method: string, path: string, body?: unknown): Promise
     headers,
     body: body === undefined ? undefined : JSON.stringify(body),
   })
-  if (res.status === 401) setToken(null)
+  if (res.status === 401 && token) {
+    setToken(null)
+    signedOut?.()
+  }
   if (!res.ok) {
     let detail = res.statusText
     try {

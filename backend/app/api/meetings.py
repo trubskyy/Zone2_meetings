@@ -11,12 +11,10 @@ from app.auth.tokens import current_user, get_settings_dep
 from app.config import Settings
 from app.consent import shares_hr
 from app.db import get_db, utcnow
-from app.models import Attendance, Meeting, User, Visibility
+from app.models import MAX_DURATION_MIN, Attendance, Meeting, User, Visibility
 from app.schemas import AttendanceOut, JoinIn, MeetingCreate, MeetingOut, MeetingSummary, UserPublic
 
 router = APIRouter(prefix="/meetings", tags=["meetings"])
-
-MAX_DURATION = timedelta(minutes=240)
 
 
 def meeting_out(m: Meeting, viewer: User) -> MeetingOut:
@@ -67,7 +65,7 @@ def list_meetings(
     joined_ids = select(Attendance.meeting_id).where(Attendance.user_id == user.id)
     q = (
         select(Meeting)
-        .where(Meeting.starts_at >= now - MAX_DURATION)
+        .where(Meeting.starts_at >= now - timedelta(minutes=MAX_DURATION_MIN))
         .options(selectinload(Meeting.attendances), selectinload(Meeting.host))
         .order_by(Meeting.starts_at)
     )

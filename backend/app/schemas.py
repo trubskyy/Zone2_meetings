@@ -5,7 +5,7 @@ from typing import Annotated
 from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Field, HttpUrl, PlainSerializer, StringConstraints, model_validator
 
 from app.login_codes import normalize_email
-from app.models import Activity, Visibility
+from app.models import MAX_DURATION_MIN, Activity, Visibility
 
 
 def _to_naive_utc(d: datetime) -> datetime:
@@ -170,7 +170,7 @@ class MeetingCreate(BaseModel):
     title: str = Field(min_length=1, max_length=140)
     topic: str = Field("", max_length=2000)
     starts_at: UtcDatetime
-    duration_min: int = Field(45, ge=10, le=240)
+    duration_min: int = Field(45, ge=10, le=MAX_DURATION_MIN)
     activity: Activity = Activity.any
     visibility: Visibility = Visibility.public
     # Without a voice_link, a public session uses the community group (Z2_GROUP_URL).

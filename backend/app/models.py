@@ -7,6 +7,10 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.db import Base, utcnow
 
 
+# The longest session a host can plan.
+MAX_DURATION_MIN = 240
+
+
 class Activity(enum.StrEnum):
     bike = "bike"
     treadmill = "treadmill"
@@ -79,7 +83,7 @@ class Meeting(Base):
     title: Mapped[str] = mapped_column(String(140))
     topic: Mapped[str] = mapped_column(String(2000), default="")
     host_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
-    starts_at: Mapped[datetime]
+    starts_at: Mapped[datetime] = mapped_column(index=True)
     duration_min: Mapped[int] = mapped_column(default=45)
     activity: Mapped[Activity] = mapped_column(default=Activity.any)
     visibility: Mapped[Visibility] = mapped_column(default=Visibility.public)
@@ -107,7 +111,7 @@ class Attendance(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     meeting_id: Mapped[int] = mapped_column(ForeignKey("meetings.id"))
-    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
+    user_id: Mapped[int] = mapped_column(ForeignKey("users.id"), index=True)
     joined_at: Mapped[datetime] = mapped_column(default=utcnow)
     left_at: Mapped[datetime | None]
     # Set when the Telegram reminder is sent (app/reminders.py), so nobody gets it twice.
