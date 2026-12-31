@@ -10,6 +10,7 @@ from app.consent import (
     has_hr_consent,
     hr_consent_lapsed,
     record_safety_check,
+    shares_hr,
     withdraw_hr_consent,
 )
 from app.db import get_db, utcnow
@@ -47,14 +48,19 @@ def my_progress(user: User = Depends(current_user), db: Session = Depends(get_db
 
 
 @router.patch("/me", response_model=UserOut)
-def update_me(body: UserUpdate, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def update_me(
+    body: UserUpdate, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
     changes = body.model_dump(exclude_unset=True)
     adds_hr_data = any(changes.get(f) is not None for f in HR_PROFILE_FIELDS) or changes.get("share_bpm") is True
     if adds_hr_data and not has_hr_consent(user):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Turn on heart-rate use before saving heart-rate numbers.")
     for key, value in changes.items():
         setattr(user, key, value)
-    return _save(db, user)
+    out = _save(db, user)
+    if "share_bpm" in changes:
+        from_thread.run(request.app.state.hub.set_share_bpm, user.id, shares_hr(user))
+    return out
 
 
 @router.post("/me/safety-check", response_model=UserOut)

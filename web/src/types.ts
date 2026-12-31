@@ -76,13 +76,16 @@ export interface Attendance {
   joined_at: string
   left_at: string | null
   avg_hr: number | null
-  tracked_seconds: number
-  zone2_seconds: number
+  /** Null for other people: their minutes are only in the total. */
+  tracked_seconds: number | null
+  zone2_seconds: number | null
 }
 
 export interface MeetingSummary {
   meeting: Meeting
   attendees: Attendance[]
+  /** Who took part, not everyone who joined. */
+  people: number
   total_zone2_minutes: number
 }
 

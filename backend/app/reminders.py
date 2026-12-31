@@ -42,7 +42,7 @@ class Notice:
     title: str
     starts_at: datetime
     cancelled: bool  # otherwise it's a reminder
-    hosts_voice_chat: bool = False
+    host_voice_link: str | None = None  # only for the host, who has to start the voice chat
 
 
 def notice_text(n: Notice, now: datetime) -> str:
@@ -51,8 +51,9 @@ def notice_text(n: Notice, now: datetime) -> str:
         return f"Cancelled by the host: {n.title}, {n.starts_at:%a %d %b %H:%M} UTC."
     minutes = max(1, math.ceil((n.starts_at - now).total_seconds() / 60))
     text = f"{n.title} starts in {minutes} minute{'' if minutes == 1 else 's'}."
-    if n.hosts_voice_chat:
-        text += "\n\nYou're hosting, so please start the voice chat in the Telegram group."
+    if n.host_voice_link:
+        where = "voice chat in the Telegram group" if n.host_voice_link.startswith("https://t.me/") else "call"
+        text += f"\n\nYou're hosting, so please start the {where}."
     return text
 
 
@@ -221,7 +222,7 @@ class ReminderScheduler:
                     m.title,
                     m.starts_at,
                     cancelled=m.cancelled_at is not None,
-                    hosts_voice_chat=m.host_id == a.user_id and bool(m.voice_link),
+                    host_voice_link=m.voice_link if m.host_id == a.user_id else None,
                 )
                 for a, m, telegram_id in rows
                 # Whoever joins in the last 15 minutes already knows it's about to start.

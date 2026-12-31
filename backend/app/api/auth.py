@@ -2,6 +2,7 @@ import zlib
 
 from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.api.users import user_out
@@ -27,17 +28,22 @@ router = APIRouter(prefix="/auth", tags=["auth"])
 
 
 def _upsert(db: Session, ident: TelegramIdentity, start: str | None) -> User:
-    user = db.scalar(select(User).where(User.telegram_id == ident.telegram_id))
+    find = select(User).where(User.telegram_id == ident.telegram_id)
+    user = db.scalar(find)
     if user is None:
-        user = User(
-            telegram_id=ident.telegram_id, display_name=ident.display_name, source=source_from_start(start)
-        )
+        # Cut to fit the column: Telegram allows a first and a last name of 64 characters each, plus our space.
+        name = ident.display_name[:128]
+        user = User(telegram_id=ident.telegram_id, display_name=name, source=source_from_start(start))
         db.add(user)
+        try:
+            db.flush()
+        except IntegrityError:
+            db.rollback()  # the app was opened twice at once, and the other one was first
+            user = db.scalars(find).one()
     # Keep Telegram-sourced fields fresh; display_name is user-editable after creation.
     user.username = ident.username
-    user.photo_url = ident.photo_url
+    user.photo_url = ident.photo_url if len(ident.photo_url or "") <= 512 else None
     db.commit()
-    db.refresh(user)
     return user
 
 

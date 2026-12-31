@@ -19,7 +19,7 @@ from telegram import (
     WebAppInfo,
 )
 from telegram.constants import ChatType
-from telegram.error import TelegramError
+from telegram.error import InvalidToken, TelegramError
 from telegram.ext import Application, CommandHandler, ContextTypes, MessageHandler, filters
 
 from app.config import get_settings
@@ -109,7 +109,7 @@ def build_application() -> Application:
             await app.bot.set_my_description(DESCRIPTION)
             await app.bot.set_my_commands(COMMANDS)
         except TelegramError as e:  # profile texts are cosmetic; never keep the bot down for them
-            log.warning("Could not update the bot's profile: %s", e)
+            log.warning("Could not update the bot's profile: %s", type(e).__name__)
 
     application = Application.builder().token(settings.telegram_bot_token).post_init(post_init).build()
     application.add_handler(CommandHandler("start", start))
@@ -157,14 +157,18 @@ async def run() -> None:
 
     running = [build_application()]
     try:
-        await _start(running[0])
+        try:
+            await _start(running[0])
+        except InvalidToken:
+            # Not the error itself: its text holds the token.
+            raise SystemExit("Telegram rejected Z2_TELEGRAM_BOT_TOKEN.") from None
         if settings.old_telegram_bot_token and settings.old_telegram_bot_token != settings.telegram_bot_token:
             old = build_moved_application(settings.old_telegram_bot_token, running[0].bot.username)
             running.append(old)
             try:
                 await _start(old)
             except TelegramError as e:  # e.g. the token was revoked; the current bot must keep running
-                log.warning("Retired bot not started: %s", e)
+                log.warning("Retired bot not started: %s", type(e).__name__)  # its text can hold the token
         log.info("Bot started")
         await stop.wait()
     finally:

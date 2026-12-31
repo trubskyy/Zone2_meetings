@@ -25,7 +25,7 @@ class Recap:
 
 
 def recap_due_at(m: Meeting) -> datetime:
-    return m.starts_at + timedelta(minutes=m.duration_min) + GRACE
+    return m.ends_at + GRACE
 
 
 def _plain(text: str) -> str:

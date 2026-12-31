@@ -2,10 +2,16 @@ import asyncio
 from datetime import UTC, datetime, timedelta
 
 import pytest
+from fastapi.testclient import TestClient
+from sqlalchemy import event
+from sqlalchemy.orm import Session
 from starlette.websockets import WebSocketDisconnect
 
 from app.db import utcnow
-from app.models import Attendance, Meeting
+from app.live import LiveHub, LiveParticipant
+from app.main import create_app
+from app.models import Attendance, Meeting, User
+from app.zones import zone_profile
 
 
 def _soon(minutes: int = 10) -> str:
@@ -124,8 +130,26 @@ def test_cancelling_is_refused_after_the_start_and_hides_private_sessions(client
 
 def test_finished_meetings_drop_off_the_list(client, login):
     h, _, _ = login("Host")
-    _create(client, h, starts_at=(datetime.now(UTC) - timedelta(hours=2)).isoformat(), duration_min=30)
+    mid = _create(client, h, duration_min=30)["id"]
+    _move(client, mid, timedelta(hours=-2))
     assert client.get("/api/meetings", headers=h).json() == []
+
+
+def _move(client, meeting_id, by):
+    with client.app.state.sessionmaker() as db:
+        db.get(Meeting, meeting_id).starts_at += by
+        db.commit()
+
+
+def test_a_finished_session_takes_nobody_new(client, login):
+    (host, _, _), (guest, _, _), (other, _, _) = login("Ana"), login("Bo"), login("Cy")
+    mid = _create(client, host, duration_min=30)["id"]
+    client.post(f"/api/meetings/{mid}/join", json={}, headers=guest)
+    _move(client, mid, timedelta(hours=-2))
+    assert client.post(f"/api/meetings/{mid}/join", json={}, headers=other).status_code == 410
+    assert client.post(f"/api/meetings/{mid}/join", json={}, headers=guest).status_code == 200  # already in
+    late = {"title": "Ride", "starts_at": _soon(-60), "duration_min": 30}
+    assert client.post("/api/meetings", json=late, headers=host).status_code == 422
 
 
 def test_private_meeting_needs_invite_code(client, login):
@@ -187,6 +211,117 @@ def test_live_room_shares_zone_not_bpm(client, login, consent):
     others_view = client.get(f"/api/meetings/{m['id']}/summary", headers=guest).json()
     host_row = next(a for a in others_view["attendees"] if a["user"]["id"] == host_user["id"])
     assert host_row["avg_hr"] is None  # host hasn't opted in to sharing BPM
+    assert host_row["tracked_seconds"] is None and host_row["zone2_seconds"] is None  # only the total is shared
+    assert me["tracked_seconds"] is not None
+
+
+def test_summary_counts_people_who_took_part(client, login):
+    (host, _, me), (guest, _, _) = login("Ana"), login("Bo")
+    mid = _create(client, host)["id"]
+    client.post(f"/api/meetings/{mid}/join", json={}, headers=guest)
+    with client.app.state.sessionmaker() as db:
+        db.query(Attendance).filter_by(user_id=me["id"]).update({"tracked_seconds": 120, "zone2_seconds": 60})
+        db.commit()
+    summary = client.get(f"/api/meetings/{mid}/summary", headers=guest).json()
+    assert summary["people"] == 1 and summary["total_zone2_minutes"] == 1
+
+
+@pytest.mark.parametrize("body", [{"display_name": None}, {"share_bpm": None}, {"display_name": "  "},
+                                  {"resting_hr": 110, "max_hr": 105}])  # fmt: skip
+def test_profile_refuses_values_it_cannot_store_or_use(client, login, consent, body):
+    h, _, _ = login("Ana")
+    consent(h)
+    assert client.patch("/api/me", json=body, headers=h).status_code == 422
+    assert client.get("/api/me", headers=h).json()["display_name"] == "Ana"
+
+
+def test_turning_off_sharing_reaches_a_running_live_room(client, login, consent):
+    h, token, _ = login("Ana")
+    consent(h)
+    client.patch("/api/me", json={"share_bpm": True}, headers=h)
+    mid = _create(client, h)["id"]
+    with client.websocket_connect(f"/api/meetings/{mid}/live?token={token}") as ws:
+        ws.receive_json()
+        ws.send_json({"type": "hr", "bpm": 135})
+        assert ws.receive_json()["participants"][0]["bpm"] == 135
+        client.patch("/api/me", json={"share_bpm": False}, headers=h)  # on another device
+        assert ws.receive_json()["participants"][0]["bpm"] is None
+
+
+def test_time_stops_counting_well_after_the_end():
+    p = LiveParticipant(1, "Ana", zone_profile(), share_bpm=False, counts_until=100)
+    for now in (90, 95, 103, 106):
+        p.record(effort="conversational", now=now)
+    assert p.tracked_s == p.zone2_s == 10
+    p.record(bpm=130, now=107)
+    assert p.hr_samples == 0
+
+
+def test_the_planned_end_sets_when_time_stops_counting(client, login):
+    from app.api.live import _load_participant
+
+    h, _, me = login("Ana")
+    mid = _create(client, h, starts_at=_soon(0), duration_min=30)["id"]
+    p = _load_participant(client.app.state.sessionmaker, mid, me["id"])
+    assert p.counts_until - p.counts_from == pytest.approx((10 + 30 + 30) * 60)
+
+
+def test_a_dead_connection_does_not_hold_up_the_room(monkeypatch):
+    monkeypatch.setattr("app.live.SEND_TIMEOUT_S", 0.05)
+
+    class Socket:
+        def __init__(self, dead=False):
+            self.dead, self.got = dead, []
+
+        async def send_text(self, text):
+            if self.dead:
+                await asyncio.sleep(60)
+            self.got.append(text)
+
+    async def scenario():
+        hub, dead, alive = LiveHub(), Socket(dead=True), Socket()
+        for user_id, ws in ((1, dead), (2, alive)):
+            await hub.connect(5, ws, LiveParticipant(user_id, "Ana", zone_profile(), share_bpm=False))
+        await asyncio.wait_for(hub.broadcast(5), timeout=5)
+        return alive.got
+
+    assert len(asyncio.run(scenario())) == 1
+
+
+def _get_in_first(sessionmaker, row):
+    """Saves `row` from another connection just before the request saves its own."""
+    pending = [row]
+
+    def before_flush(session, *_):
+        if pending and any(type(new) is type(row) for new in session.new):
+            other = pending.pop()
+            with Session(sessionmaker.kw["bind"]) as db:
+                db.add(other)
+                db.commit()
+
+    event.listen(sessionmaker, "before_flush", before_flush)
+
+
+def test_double_tap_on_join(tmp_path, settings):
+    app = create_app(settings.model_copy(update={"database_url": f"sqlite:///{tmp_path / 'a.db'}"}))
+    with TestClient(app) as client:
+        def login(name):
+            r = client.post("/api/auth/dev", json={"name": name}).json()
+            return {"Authorization": f"Bearer {r['token']}"}, r["user"]["id"]
+
+        (host, _), (guest, guest_id) = login("Ana"), login("Bo")
+        mid = _create(client, host)["id"]
+        _get_in_first(app.state.sessionmaker, Attendance(meeting_id=mid, user_id=guest_id))
+        joined = client.post(f"/api/meetings/{mid}/join", json={}, headers=guest)
+        assert joined.status_code == 200 and joined.json()["joined"] and joined.json()["attendee_count"] == 2
+
+
+def test_two_first_sign_ins_at_once(tmp_path, settings):
+    app = create_app(settings.model_copy(update={"database_url": f"sqlite:///{tmp_path / 'a.db'}"}))
+    with TestClient(app) as client:
+        _get_in_first(app.state.sessionmaker, User(telegram_id=-7, display_name="Ana"))
+        r = client.post("/api/auth/dev", json={"name": "Ana", "telegram_id": -7})
+        assert r.status_code == 200 and r.json()["user"]["display_name"] == "Ana"
 
 
 @pytest.mark.parametrize(

@@ -35,14 +35,14 @@ def test_retired_bot_points_to_the_current_one():
 
 
 @pytest.mark.parametrize("old_token, expected", [("", ["new"]), ("1:new", ["new"]), ("1:old", ["new", "old"])])
-def test_a_broken_retired_bot_does_not_stop_the_current_one(monkeypatch, old_token, expected):
+def test_a_broken_retired_bot_does_not_stop_the_current_one(monkeypatch, caplog, old_token, expected):
     new, old = SimpleNamespace(name="new", bot=SimpleNamespace(username="RozomoveBot")), SimpleNamespace(name="old")
     started, stopped = [], []
 
     async def start(app):
         started.append(app.name)
         if app is old:
-            raise InvalidToken("revoked")
+            raise InvalidToken("The token `1:old` was rejected by the server.")  # what the library says
 
     async def stop(app):
         stopped.append(app.name)
@@ -60,6 +60,20 @@ def test_a_broken_retired_bot_does_not_stop_the_current_one(monkeypatch, old_tok
     monkeypatch.setattr(bot.asyncio, "Event", StopAtOnce)
     asyncio.run(bot.run())
     assert started == expected and stopped == expected[::-1]
+    assert "1:old" not in caplog.text
+
+
+def test_a_rejected_token_is_not_printed(monkeypatch):
+    async def start(app):
+        raise InvalidToken("The token `1:new` was rejected by the server.")
+
+    monkeypatch.setattr(bot, "get_settings", lambda: Settings(_env_file=None, telegram_bot_token="1:new"))
+    monkeypatch.setattr(bot, "build_application", lambda: None)
+    monkeypatch.setattr(bot, "_start", start)
+    monkeypatch.setattr(bot, "_stop", AsyncMock())
+    with pytest.raises(SystemExit) as stopped:
+        asyncio.run(bot.run())
+    assert "1:new" not in str(stopped.value) and stopped.value.__suppress_context__
 
 
 @pytest.mark.parametrize("command", ["start", "sessions"])
