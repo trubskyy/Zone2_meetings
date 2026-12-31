@@ -252,8 +252,9 @@ In a browser the login token is kept in `localStorage`, so people stay signed in
 **…someone opens a session link**
 
 1. `t.me/RozomoveBot/app?startapp=m12_code` opens the web app in Telegram. In a browser the link is `/?start=m12_code`.
-2. The app signs in, then `App.tsx` reads `m<id>[_<invite code>]` and calls `POST /meetings/12/join`.
-3. After onboarding, if it's their first time, they land in the live room.
+2. The app signs in, and `App.tsx` reads `m<id>[_<invite code>]`.
+3. Someone new first confirms they're 18 or older and does the self-check.
+4. Then the app calls `POST /meetings/12/join`, and they land in the live room.
 
 **…someone hosts a session**
 
@@ -280,7 +281,7 @@ One `User` hosts many `Meeting`s. An `Attendance` links one user to one meeting,
 
 | Table | Fields |
 |---|---|
-| **User** | Identity: `telegram_id`, `email`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Messages: `name_in_recap`, `weekly_message`, `week_told_at`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`<br/>`source` (from the link at first sign-in), `created_at` |
+| **User** | Identity: `telegram_id`, `email`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Messages: `name_in_recap`, `weekly_message`, `week_told_at`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`, `adult_confirmed_at`<br/>`source` (from the link at first sign-in), `created_at` |
 | **LoginCode** | `email`, `code_hash`, `tries`, `used_at`, `created_at` |
 | **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `cancelled_at`, `recap_at`, `created_at` |
 | **Attendance** | `meeting_id`, `user_id`, `joined_at`, `left_at`, `reminded_at`, `cancel_told_at`, `samples` (heart-rate readings counted), `avg_hr`, `tracked_seconds`, `zone2_seconds` |
@@ -297,6 +298,7 @@ Everything is under `/api`. All routes need the token except sign-in, `/health` 
 | `POST /auth/email/code`, `/auth/email/login` | Email a sign-in code; sign in with it |
 | `GET /me`, `PATCH /me` | Read or change your profile |
 | `GET /me/progress` | Your streak and this week so far |
+| `POST /me/adult` | Confirm you're 18 or older |
 | `POST /me/safety-check` | Save the self-check outcome |
 | `PUT /me/hr-consent` | Allow or withdraw heart-rate use |
 | `POST /me/outdoor-notice` | Mark the outdoor notice as seen |

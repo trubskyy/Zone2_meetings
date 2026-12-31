@@ -27,6 +27,8 @@ export interface User extends UserPublic {
   share_bpm: boolean
   name_in_recap: boolean
   weekly_message: boolean
+  /** When they confirmed they're 18 or older. */
+  adult_confirmed_at: string | null
   safety_check_at: string | null
   easy_mode: boolean
   hr_consent: boolean

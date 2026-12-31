@@ -94,6 +94,7 @@ class UserOut(UserPublic):
     name_in_recap: bool = True
     weekly_message: bool = True
     zones: dict | None = None
+    adult_confirmed_at: UtcDatetime | None = None
     safety_check_at: UtcDatetime | None = None
     easy_mode: bool = False
     hr_consent: bool = False

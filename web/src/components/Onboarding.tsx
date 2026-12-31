@@ -22,12 +22,16 @@ function Progress({ step }: { step: Step }) {
   return <div className="steps" aria-hidden="true">{STEPS.map((s, i) => <i key={s} className={i <= at ? 'done' : ''} />)}</div>
 }
 
-/** One-time safety self-check plus the heart-rate consent choice. Shown until the self-check is done. */
-export default function Onboarding({ user, onDone }: { user: User; onDone: (u: User) => void }) {
-  const [step, setStep] = useState<Step>(user.safety_check_at && user.hr_consent_lapsed ? 'heart-rate' : 'intro')
+/** The age question, the safety self-check and the heart-rate choice. Shown until the first two are done. */
+export default function Onboarding({ user, onDone }: { user: User; onDone: (u: User) => Promise<void> }) {
+  const [step, setStep] = useState<Step>(
+    user.adult_confirmed_at && user.safety_check_at && user.hr_consent_lapsed ? 'heart-rate' : 'intro',
+  )
+  // They did the self-check before we asked about age.
+  const ageOnly = !user.adult_confirmed_at && user.safety_check_at !== null
   const [answers, setAnswers] = useState<(boolean | null)[]>(() => SAFETY_QUESTIONS.map(() => null))
   const [saved, setSaved] = useState<User>(user)
-  const [adult, setAdult] = useState(false)
+  const [adult, setAdult] = useState(user.adult_confirmed_at !== null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
 
@@ -43,6 +47,15 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
     }
   }
 
+  const start = () =>
+    run(async () => {
+      const u = user.adult_confirmed_at ? user : await api.confirmAdult()
+      setSaved(u)
+      if (!ageOnly) setStep('check')
+      else if (u.hr_consent_lapsed) setStep('heart-rate')
+      else await onDone(u)
+    })
+
   const submitCheck = () =>
     run(async () => {
       setSaved(await api.safetyCheck(answers.some((a) => a === true)))
@@ -55,15 +68,29 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
   if (step === 'intro')
     return (
       <section className="stack">
-        <Progress step={step} />
-        <h2>Before your first session</h2>
-        <p>Six quick yes-or-no questions, so we can set you up safely. It takes under a minute.</p>
-        <p className="muted small">{NOT_MEDICAL}</p>
-        <label className="check">
-          <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
-          <span>I'm 18 or older. Rozomove is for adults only.</span>
-        </label>
-        <button className="primary" disabled={!adult} onClick={() => setStep('check')}>Start</button>
+        {ageOnly ? (
+          <>
+            <h2>One quick question</h2>
+            <p>We now ask everyone to confirm their age. You only need to do this once.</p>
+          </>
+        ) : (
+          <>
+            <Progress step={step} />
+            <h2>Before your first session</h2>
+            <p>Six quick yes-or-no questions, so we can set you up safely. It takes under a minute.</p>
+            <p className="muted small">{NOT_MEDICAL}</p>
+          </>
+        )}
+        {!user.adult_confirmed_at && (
+          <label className="check">
+            <input type="checkbox" checked={adult} onChange={(e) => setAdult(e.target.checked)} />
+            <span>I'm 18 or older. Rozomove is for adults only.</span>
+          </label>
+        )}
+        {error && <p className="error small">{error}</p>}
+        <button className="primary" disabled={busy || !adult} onClick={() => void start()}>
+          {ageOnly ? 'Continue' : 'Start'}
+        </button>
       </section>
     )
 
@@ -101,7 +128,8 @@ export default function Onboarding({ user, onDone }: { user: User; onDone: (u: U
         <h2>{saved.easy_mode ? 'Check with a doctor first' : 'You’re good to go'}</h2>
         {(saved.easy_mode ? CLEARANCE_ADVICE : START_EASY).map((line) => <p key={line}>{line}</p>)}
         {/* Someone retaking the check who already chose heart-rate use isn't asked again. */}
-        <button className="primary" onClick={() => (saved.hr_consent ? onDone(saved) : setStep('heart-rate'))}>
+        <button className="primary" disabled={busy}
+          onClick={() => (saved.hr_consent ? void run(() => onDone(saved)) : setStep('heart-rate'))}>
           Continue
         </button>
       </section>

@@ -49,6 +49,8 @@ class User(Base):
     week_told_at: Mapped[datetime | None]
 
     # Safety and consent (see app/consent.py and docs/risks-and-safety.md).
+    # When they confirmed they're 18 or older. Null for people from before we asked; the web app asks them once.
+    adult_confirmed_at: Mapped[datetime | None]
     # The self-check answers never leave the device; only the outcome is stored.
     safety_check_at: Mapped[datetime | None]
     easy_mode: Mapped[bool] = mapped_column(default=False, server_default=false())

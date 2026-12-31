@@ -15,6 +15,14 @@ def test_new_user_has_not_done_safety_or_consent(client, login):
     assert user["hr_consent"] is False and user["outdoor_notice_at"] is None
 
 
+def test_confirming_age_is_stored_once(client, login):
+    h, _, user = login("Ana")
+    assert user["adult_confirmed_at"] is None
+    first = client.post("/api/me/adult", headers=h).json()["adult_confirmed_at"]
+    assert first.endswith("Z")
+    assert client.post("/api/me/adult", headers=h).json()["adult_confirmed_at"] == first
+
+
 def test_birth_year_must_be_an_adults(client, login):
     h = login("Ana")[0]
     assert client.patch("/api/me", json={"birth_year": utcnow().year - 18}, headers=h).status_code == 200
