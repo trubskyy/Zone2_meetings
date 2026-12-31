@@ -8,6 +8,7 @@ import { useLive } from '../useLive'
 import { ACTIVITY_LABEL, EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
 import Avatar from './Avatar'
 import ExitSession from './ExitSession'
+import InviteButton from './InviteButton'
 import { opensAt } from './MeetingList'
 import ZoneBars from './ZoneBars'
 import { NOT_MEDICAL, OUTDOOR_NOTICE } from '../consentText'
@@ -235,6 +236,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
             ))}
           </ul>
         )}
+        <InviteButton meeting={meeting} />
       </div>
 
       <div className="stack-sm">

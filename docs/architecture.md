@@ -241,9 +241,9 @@ There is no router: a screen changes by calling `setView` (passed down as `go`).
 | `Onboarding` | Confirming you're 18 or older, six safety questions, then the heart-rate choice. Answers stay on the device; only the outcome is sent |
 | `MeetingList` | Upcoming sessions and your own; join or open one |
 | `MeetingForm` | Host a session; shows invite links for a private one |
-| `LiveMeeting` | Your zone, the talk test, the voice-chat button with how to come back, and everyone else's zone. Before the start, guests can leave and the host can cancel (`ExitSession`) |
+| `LiveMeeting` | Your zone, the talk test, the voice-chat button with how to come back, everyone else's zone, and `InviteButton` (Telegram's own menu around the app differs between iPhone and Android, so don't rely on it). Before the start, guests can leave and the host can cancel (`ExitSession`) |
 | `Summary` | Your Zone 2 minutes and the group's total |
-| `Profile` | Zones, heart-rate consent, retaking the safety check, and signing out in a browser |
+| `Profile` | Zones, heart-rate consent, retaking the safety check, the bot's chat, and signing out in a browser |
 
 Three helpers do the difficult parts:
 

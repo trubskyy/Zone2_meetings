@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { api } from '../api'
 import { HR_CONSENT_POINTS, NOT_MEDICAL } from '../consentText'
-import { inTelegram } from '../telegram'
+import { inTelegram, openLink, telegramBotUsername } from '../telegram'
 import type { User } from '../types'
 import { ZONE_LABEL } from '../zones'
 
@@ -183,6 +183,14 @@ export default function Profile({ user, onSaved, onRetakeCheck, onSignOut }: Pro
       <p className="muted small">
         {NOT_MEDICAL} Check with a doctor before starting exercise if you have a heart condition or symptoms.
       </p>
+
+      {inTelegram() && telegramBotUsername() && (
+        <>
+          <h2>Messages</h2>
+          <p className="small">Reminders come from @{telegramBotUsername()}. You can open Rozomove from that chat too.</p>
+          <button type="button" onClick={() => openLink(`https://t.me/${telegramBotUsername()}`)}>Open the bot's chat</button>
+        </>
+      )}
 
       {/* Inside Telegram the app would sign you straight back in. */}
       {!inTelegram() && (
