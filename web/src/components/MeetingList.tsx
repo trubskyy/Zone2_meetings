@@ -9,7 +9,7 @@ import ZoneBars from './ZoneBars'
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
 const timeFmt = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
 
-function when(iso: string): string {
+export function when(iso: string): string {
   const d = new Date(iso)
   const tomorrow = new Date()
   tomorrow.setDate(tomorrow.getDate() + 1)
@@ -143,14 +143,16 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
             <div className="row foot">
               <span className="small grow">
                 Hosted by {m.host.display_name}
-                {!m.cancelled && <span className="muted block">{m.attendee_count} going</span>}
+                {!m.cancelled && <span className="muted block">
+                  {m.attendee_count} signed up{m.joined && ', including you'}
+                </span>}
               </span>
               {m.cancelled ? null : m.joined ? (
                 <button className={`compact ${live ? 'primary' : ''}`} onClick={() => go({ name: 'live', id: m.id })}>
                   {live ? 'Enter' : 'Open'}
                 </button>
               ) : (
-                <button className="primary compact" onClick={() => void join(m)}>Join</button>
+                <button className="primary compact" onClick={() => void join(m)}>{live ? 'Join' : 'Sign up'}</button>
               )}
             </div>
           </article>

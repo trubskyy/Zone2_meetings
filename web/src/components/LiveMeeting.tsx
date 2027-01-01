@@ -9,7 +9,7 @@ import { ACTIVITY_LABEL, CATEGORY_LABEL, EFFORTS, ZONE_COACHING, ZONE_LABEL } fr
 import Avatar from './Avatar'
 import ExitSession from './ExitSession'
 import InviteButton from './InviteButton'
-import { opensAt } from './MeetingList'
+import { opensAt, when } from './MeetingList'
 import ZoneBars from './ZoneBars'
 import { NOT_MEDICAL, OUTDOOR_NOTICE } from '../consentText'
 
@@ -71,6 +71,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
 
   const self = participants.find((p) => p.user_id === me.id)
   const others = participants.filter((p) => p.user_id !== me.id)
+  const alsoGoing = (meeting?.attendee_count ?? 0) - 1
 
   // A gentle buzz when you leave Zone 2, so you can course-correct without looking.
   const lastZone = useRef<number | null>(null)
@@ -157,6 +158,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
 
       {early && (
         <p className="notice small" role="note">
+          {meeting.joined && <><strong>You're signed up:</strong> {when(meeting.starts_at)}{alsoGoing > 0 && `, with ${alsoGoing} other${alsoGoing === 1 ? '' : 's'}`}. </>}
           You're early, so feel free to try things out. Your minutes count from 10 minutes before the start.
         </p>
       )}

@@ -211,6 +211,16 @@ class MeetingOut(BaseModel):
     invite_code: str | None = None
 
 
+class UpcomingSession(BaseModel):
+    """A public session as anyone sees it on the website. No names, and nothing a member wrote."""
+    id: int
+    category: Category | None
+    starts_at: UtcDatetime
+    duration_min: int
+    activity: Activity
+    signed_up: int  # the host too
+
+
 class JoinIn(BaseModel):
     invite_code: str | None = None
 
