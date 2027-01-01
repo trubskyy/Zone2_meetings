@@ -14,7 +14,7 @@ pip install -e ".[dev]"
 uvicorn app.main:create_app --factory --reload   # API on :8000; there is no module-level `app`
 pytest                                           # all tests
 pytest tests/test_meetings.py::test_live_room_shares_zone_not_bpm   # single test
-python -m app.bot                                # Telegram bot (polling); needs Z2_TELEGRAM_BOT_TOKEN
+python -m app.bot                                # Telegram bot (polling); use a separate test bot's token, because only one process may poll a bot
 alembic revision --autogenerate -m "..."         # after changing models.py; see docs/deploy.md
 
 # web/ (Node 18+)
