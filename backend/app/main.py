@@ -50,6 +50,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.sessionmaker = make_sessionmaker(settings.database_url)
     app.state.hub = LiveHub()
+    app.state.upcoming = public.UpcomingCache()
     app.state.mailer = Mailer(settings.resend_api_key, settings.email_from, dev=settings.dev_login)
     app.state.code_requests = VisitorLimit()
     app.state.reminders = ReminderScheduler(
