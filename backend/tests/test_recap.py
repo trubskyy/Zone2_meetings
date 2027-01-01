@@ -10,7 +10,7 @@ from app.api import live
 from app.db import make_sessionmaker, utcnow
 from app.main import create_app
 from app.models import Attendance, Meeting, User, Visibility
-from app.recap import recap_text, start_text
+from app.recap import HOST_GAP, recap_text, start_text
 from app.reminders import MAX_SLEEP_S, RETRY_S, ReminderScheduler
 
 GROUP = -100123
@@ -186,9 +186,10 @@ def test_looks_again_if_someone_leaves_meanwhile(db, scheduler, telegram, after)
 
 
 def test_api_connects_the_recap_to_the_group_and_the_live_room(settings):
-    app = create_app(settings.model_copy(update={"group_chat_id": GROUP, "telegram_app_short_name": "app"}))
+    app = create_app(settings.model_copy(update={"group_chat_id": GROUP, "group_url": "https://t.me/+abc", "telegram_app_short_name": "app"}))
     scheduler = app.state.reminders
     assert scheduler._group_chat_id == GROUP and scheduler._app_short_name == "app"
+    assert scheduler._group_url == "https://t.me/+abc"
     assert scheduler._unsaved_totals == app.state.hub.unsaved_totals
 
 
@@ -220,8 +221,7 @@ def upcoming(minutes, **meeting):
     return Meeting(
         title="Easy Hour",
         starts_at=utcnow() + timedelta(minutes=minutes),
-        host=User(id=1, telegram_id=1, display_name="Ana"),
-        **meeting,
+        **{"host": User(id=1, telegram_id=1, display_name="Ana"), **meeting},
     )
 
 
@@ -244,6 +244,22 @@ def test_group_is_not_told(db, scheduler, telegram, minutes, meeting):
     save(db, upcoming(minutes, **meeting))
     run(scheduler)
     assert telegram.sent == []
+
+
+def test_one_host_cannot_flood_the_group(db, scheduler, telegram):
+    ana, bo = (User(telegram_id=n, display_name=name) for n, name in [(1, "Ana"), (2, "Bo")])
+    first, *_ = [save(db, upcoming(5, host=ana)) for _ in range(3)]
+    run(scheduler)
+    assert len(telegram.sent) == 1
+    first.cancelled_at = utcnow()  # cancelling doesn't make room for another
+    save(db, upcoming(5, host=ana))
+    save(db, upcoming(5, host=bo))  # someone else's session still gets its message
+    run(scheduler)
+    assert len(telegram.sent) == 2
+    first.announced_at = utcnow() - HOST_GAP - timedelta(minutes=1)
+    db.commit()
+    run(scheduler)
+    assert len(telegram.sent) == 3
 
 
 def test_start_message_only_mentions_the_groups_own_voice_chat():

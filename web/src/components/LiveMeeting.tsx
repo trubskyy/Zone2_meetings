@@ -209,7 +209,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
           )}
           {inTelegram() && meeting.voice_link.startsWith('https://t.me/') && (
             <p className="muted small">
-              To come back here: {groupRecap && meeting.visibility === 'public' && (
+              To come back here: {groupRecap && !early && meeting.visibility === 'public' && (
                 <>tap <strong>Open session</strong> in the bot's message in the Rozomove group, or{' '}</>
               )}
               go to @{telegramBotUsername() ?? 'RozomoveBot'} and tap <strong>Open Rozomove</strong>, then your session.

@@ -13,15 +13,15 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select, update
-from sqlalchemy.orm import selectinload, sessionmaker
+from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy.orm import aliased, selectinload, sessionmaker
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, WebAppInfo
 from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, TelegramError, TimedOut
 
 from app.db import utcnow
 from app.links import app_link, session_link
 from app.models import MAX_DURATION_MIN, Attendance, Meeting, User, Visibility
-from app.recap import GRACE, LATE_START, STALE, Recap, recap_due_at, recap_text, start_text
+from app.recap import GRACE, HOST_GAP, LATE_START, STALE, Recap, recap_due_at, recap_text, start_text
 from app.weekly import WeekMessage, messages_due, next_send_at
 
 log = logging.getLogger(__name__)
@@ -271,6 +271,7 @@ class ReminderScheduler:
                         Meeting.visibility == Visibility.public,
                         Meeting.cancelled_at.is_(None),
                         Meeting.announced_at.is_(None),
+                        _host_not_announced_since(now - HOST_GAP),
                         Meeting.starts_at > now - LATE_START,
                         Meeting.starts_at <= now + LEAD,
                     )
@@ -321,8 +322,11 @@ class ReminderScheduler:
         change = update(Meeting).where(Meeting.id == meeting_id).values({column: at})
         if at is not None:
             change = change.where(column.is_(None), Meeting.cancelled_at.is_(None))
+            if column.key == Meeting.announced_at.key:
+                # Again here, for several sessions by one host in the same look.
+                change = change.where(_host_not_announced_since(at - HOST_GAP))
         with self._db() as db:
-            changed = db.execute(change)
+            changed = db.execute(change.execution_options(synchronize_session=False))
             db.commit()
             return changed.rowcount == 1
 
@@ -362,6 +366,12 @@ class ReminderScheduler:
         with self._db() as db:
             db.execute(update(Attendance).where(Attendance.id == n.attendance_id).values({_sent_column(n): None}))
             db.commit()
+
+
+def _host_not_announced_since(since: datetime):
+    # Cancelled sessions count too, or cancelling and creating again would get round it.
+    other = aliased(Meeting)
+    return ~exists().where(other.host_id == Meeting.host_id, other.announced_at > since).correlate(Meeting)
 
 
 def _sent_column(n: Notice):

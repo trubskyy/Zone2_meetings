@@ -198,7 +198,7 @@ It sleeps instead of polling so that the Neon database can suspend when nobody u
 
 Both need `Z2_GROUP_CHAT_ID`, and both are only about public sessions.
 
-**Start message.** 15 minutes before the start, together with the reminders, the loop tells the group that the session is about to start. Its **Open session** button is also the way back into the app from the voice chat. A session created later than that is announced at once, until 10 minutes after its start. `Meeting.announced_at` is claimed before posting. Anyone who can host a public session can trigger one, and there is no limit per host yet.
+**Start message.** 15 minutes before the start, together with the reminders, the loop tells the group that the session is about to start. Its **Open session** button is also the way back into the app from the voice chat. A session created later than that is announced at once, until 10 minutes after its start. `Meeting.announced_at` is claimed before posting. Anyone who can host a public session can trigger one, so each host gets at most one in two hours (`HOST_GAP`), cancelled sessions included; their other sessions are simply not announced. If the host cancels after the message, the group isn't told: **Open session** then says that it was cancelled.
 
 **Recap.**
 

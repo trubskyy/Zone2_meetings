@@ -13,6 +13,8 @@ from app.models import Meeting
 
 # Still worth telling the group about a session that started this long ago.
 LATE_START = timedelta(minutes=10)
+# One start message per host in this time: anyone can host, and the group shouldn't be flooded.
+HOST_GAP = timedelta(hours=2)
 # Time to finish up and close the app after the planned end.
 GRACE = timedelta(minutes=10)
 # Too late to be worth posting, for example after an outage.
