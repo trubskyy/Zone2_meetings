@@ -34,6 +34,17 @@ def test_dev_login_disabled_by_default(client, settings):
     assert client.post("/api/auth/dev", json={"name": "x"}).status_code == 404
 
 
+def test_category(client, login):
+    host, _, _ = login("Host")
+    guest, _, _ = login("Guest")
+    assert _create(client, host)["category"] is None
+    m = _create(client, host, category="ai", topic="Agents at work")
+    assert (m["category"], m["topic"]) == ("ai", "Agents at work")
+    assert [x["category"] for x in client.get("/api/meetings", headers=guest).json()] == [None, "ai"]
+    r = client.post("/api/meetings", json={"title": "x", "starts_at": _soon(), "category": "gossip"}, headers=host)
+    assert r.status_code == 422
+
+
 def test_create_list_join_leave(client, login):
     host, _, _ = login("Host")
     guest, _, _ = login("Guest")

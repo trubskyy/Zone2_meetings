@@ -5,7 +5,7 @@ import { allowReminders, haptic, inTelegram, openLink, telegramBotUsername } fro
 import type { Effort, Meeting, User } from '../types'
 import type { View } from '../App'
 import { useLive } from '../useLive'
-import { ACTIVITY_LABEL, EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
+import { ACTIVITY_LABEL, CATEGORY_LABEL, EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
 import Avatar from './Avatar'
 import ExitSession from './ExitSession'
 import InviteButton from './InviteButton'
@@ -146,7 +146,9 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
     <section className="stack">
       <div className="stack-sm">
         <div className="row">
-          <span className="kicker">{ACTIVITY_LABEL[meeting.activity]}</span>
+          <span className="kicker">
+            {ACTIVITY_LABEL[meeting.activity]}{meeting.category && ` · ${CATEGORY_LABEL[meeting.category]}`}
+          </span>
           <span className={`pill ${status === 'live' ? 'live' : ''}`}>{STATUS_LABEL[status]}</span>
         </div>
         <h2>{meeting.title}</h2>

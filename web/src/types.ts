@@ -1,4 +1,5 @@
 export type Activity = 'bike' | 'treadmill' | 'walk' | 'run' | 'any'
+export type Category = 'fitness' | 'triathlon' | 'nutrition' | 'politics' | 'ai'
 export type Visibility = 'public' | 'private'
 export type Effort = 'easy' | 'conversational' | 'short_sentences' | 'breathless'
 
@@ -48,7 +49,10 @@ export interface Progress {
 export interface Meeting {
   id: number
   title: string
+  /** The host's own words. */
   topic: string
+  /** Picked from the list. Null: any topic. */
+  category: Category | null
   host: UserPublic
   starts_at: string
   duration_min: number
@@ -63,7 +67,10 @@ export interface Meeting {
 
 export interface MeetingCreate {
   title: string
+  /** The host's own words. */
   topic: string
+  /** Picked from the list. Null: any topic. */
+  category: Category | null
   starts_at: string
   duration_min: number
   activity: Activity

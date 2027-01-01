@@ -24,6 +24,15 @@ class Visibility(enum.StrEnum):
     private = "private"
 
 
+class Category(enum.StrEnum):
+    """What a session's conversation is about. The web app's CATEGORY_LABEL has the names people see."""
+    fitness = "fitness"
+    triathlon = "triathlon"
+    nutrition = "nutrition"
+    politics = "politics"
+    ai = "ai"
+
+
 class User(Base):
     __tablename__ = "users"
 
@@ -83,7 +92,10 @@ class Meeting(Base):
 
     id: Mapped[int] = mapped_column(primary_key=True)
     title: Mapped[str] = mapped_column(String(140))
+    # The host's own words about the conversation; `category` is the topic picked from the list.
     topic: Mapped[str] = mapped_column(String(2000), default="")
+    # A Category, or null for any topic. Plain text, so that a new one needs no migration.
+    category: Mapped[str | None] = mapped_column(String(32))
     host_id: Mapped[int] = mapped_column(ForeignKey("users.id"))
     starts_at: Mapped[datetime] = mapped_column(index=True)
     duration_min: Mapped[int] = mapped_column(default=45)
