@@ -69,6 +69,7 @@ backend/
       auth.py       sign-in routes
       users.py      profile, safety check, heart-rate consent
       meetings.py   list, create, join, leave, summary
+      public.py     upcoming sessions for rozomove.com, without signing in
       live.py       the live room's WebSocket
     login_codes.py  sign-in codes by email: making, checking, limits
     emails.py       sends email through Resend
@@ -296,7 +297,7 @@ All times are stored as UTC without a time zone (`db.utcnow()`), because SQLite 
 
 ## HTTP API
 
-Everything is under `/api`. All routes need the token except sign-in, `/health` and `/config`. Local docs are at http://localhost:8000/docs.
+Everything is under `/api`. All routes need the token except sign-in, `/health`, `/config` and `/public/sessions`. Local docs are at http://localhost:8000/docs.
 
 | Route | Purpose |
 |---|---|
@@ -314,6 +315,7 @@ Everything is under `/api`. All routes need the token except sign-in, `/health` 
 | `POST /meetings/{id}/cancel` | Cancel your own session before it starts |
 | `GET /meetings/{id}/summary` | Your own minutes, who joined, and the group's total (null if it would be one other person's) |
 | `WS /meetings/{id}/live?token=` | Live room, see below |
+| `GET /public/sessions` | For rozomove.com: theme, time and number of sign-ups of public sessions in the next 14 days. No names and nothing a member wrote; at most 6 per host; the same answer for everyone for a minute |
 | `GET /health`, `GET /config` | Health check; whether a community group, its recap and email sign-in are set up |
 
 ## Live protocol
@@ -358,6 +360,7 @@ The server closes the socket with **4401** (not signed in), **4403** (hasn't joi
 
 | File | Covers |
 |---|---|
+| `test_public.py` | What the website shows about sessions, and what it must not |
 | `test_meetings.py` | Sessions, invites, voice links, the live room and its privacy |
 | `test_consent.py` | Consent, withdrawal, the safety check |
 | `test_telegram_auth.py` | Telegram signatures and sign-in |

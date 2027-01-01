@@ -5,7 +5,7 @@ from fastapi import APIRouter, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
-from app.api import auth, live, meetings, users
+from app.api import auth, live, meetings, public, users
 from app.config import Settings, get_settings
 from app.db import make_sessionmaker
 from app.emails import Mailer
@@ -85,7 +85,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "email_login": app.state.mailer.enabled,
         }
 
-    for module in (auth, users, meetings, live):
+    for module in (auth, users, meetings, public, live):
         api.include_router(module.router)
     app.include_router(api)
     if settings.web_dist:
