@@ -1,13 +1,14 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { connectHeartRate, heartRateSupported, type HeartRateConnection } from '../heartRate'
-import { allowReminders, haptic, openLink } from '../telegram'
+import { allowReminders, haptic, inTelegram, openLink, telegramBotUsername } from '../telegram'
 import type { Effort, Meeting, User } from '../types'
 import type { View } from '../App'
 import { useLive } from '../useLive'
 import { ACTIVITY_LABEL, EFFORTS, ZONE_COACHING, ZONE_LABEL } from '../zones'
 import Avatar from './Avatar'
 import ExitSession from './ExitSession'
+import InviteButton from './InviteButton'
 import { opensAt } from './MeetingList'
 import ZoneBars from './ZoneBars'
 import { NOT_MEDICAL, OUTDOOR_NOTICE } from '../consentText'
@@ -206,6 +207,14 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
           {GROUP_INVITE.test(meeting.voice_link) && (
             <p className="muted small">This opens the Telegram group. Tap Join at the top when the voice chat is on.</p>
           )}
+          {inTelegram() && meeting.voice_link.startsWith('https://t.me/') && (
+            <p className="muted small">
+              To come back here: {groupRecap && !early && meeting.visibility === 'public' && (
+                <>tap <strong>Open session</strong> in the bot's message in the Rozomove group, or{' '}</>
+              )}
+              go to @{telegramBotUsername() ?? 'RozomoveBot'} and tap <strong>Open Rozomove</strong>, then your session.
+            </p>
+          )}
         </div>
       ) : (
         <p className="muted small">This session has no voice chat.</p>
@@ -227,6 +236,7 @@ export default function LiveMeeting({ id, me, go, onMe }: Props) {
             ))}
           </ul>
         )}
+        <InviteButton meeting={meeting} />
       </div>
 
       <div className="stack-sm">

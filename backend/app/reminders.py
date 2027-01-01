@@ -1,6 +1,6 @@
 """Telegram messages about sessions you joined: a reminder shortly before, or that the host cancelled.
-The same loop posts the recap of a public session in the group (app/recap.py) and sends everyone their own week
-on Monday (app/weekly.py).
+The same loop tells the group when a public session is about to start and posts its recap (app/recap.py), and sends
+everyone their own week on Monday (app/weekly.py).
 
 Runs inside the API process, not the bot: the API knows when a session is created, so it can sleep until the
 next reminder is due. Polling from the bot would keep Neon awake all month, beyond the free plan's compute hours.
@@ -13,15 +13,15 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import and_, func, or_, select, update
-from sqlalchemy.orm import selectinload, sessionmaker
+from sqlalchemy import and_, exists, func, or_, select, update
+from sqlalchemy.orm import aliased, selectinload, sessionmaker
 from telegram import Bot, InlineKeyboardButton, InlineKeyboardMarkup, LinkPreviewOptions, WebAppInfo
 from telegram.error import BadRequest, Forbidden, NetworkError, RetryAfter, TelegramError, TimedOut
 
 from app.db import utcnow
-from app.links import app_link
+from app.links import app_link, session_link
 from app.models import MAX_DURATION_MIN, Attendance, Meeting, User, Visibility
-from app.recap import GRACE, STALE, Recap, recap_due_at, recap_text
+from app.recap import GRACE, HOST_GAP, LATE_START, STALE, Recap, recap_due_at, recap_text, start_text
 from app.weekly import WeekMessage, messages_due, next_send_at
 
 log = logging.getLogger(__name__)
@@ -75,6 +75,7 @@ class ReminderScheduler:
         make_bot: Callable[[str], Bot] = Bot,
         *,
         group_chat_id: int = 0,
+        group_url: str = "",
         app_short_name: str = "",
         unsaved_totals: Callable[[int], dict[int, tuple[float, float]]] = lambda meeting_id: {},
         weekly_messages: bool = False,
@@ -84,6 +85,7 @@ class ReminderScheduler:
         self._web_app_url = web_app_url
         self._make_bot = make_bot
         self._group_chat_id = group_chat_id
+        self._group_url = group_url
         self._app_short_name = app_short_name
         self._unsaved_totals = unsaved_totals
         self._weekly_messages = weekly_messages
@@ -114,14 +116,17 @@ class ReminderScheduler:
         """Send what is due and return the seconds until the next look."""
         now = utcnow()
         due = await asyncio.to_thread(self._due, now)
+        starting = await asyncio.to_thread(self._starting, now) if self._group_chat_id else []
         recaps, retry = await self._recaps(now) if self._group_chat_id else ([], False)
         weeks = await asyncio.to_thread(self._weeks_due, now) if self._weekly_messages else []
-        if due or recaps or weeks:
+        if due or starting or recaps or weeks:
             async with self._make_bot(self._token) as bot:
                 for n in due:
                     retry |= not await self._send(bot, n)
+                for m in starting:
+                    retry |= not await self._announce(bot, m)
                 for r in recaps:
-                    retry |= not await self._post(bot, r)
+                    retry |= not await self._post_recap(bot, r)
                 for w in weeks:
                     retry |= not await self._send_week(bot, w)
         return RETRY_S if retry else await asyncio.to_thread(self._next_delay, now)
@@ -141,23 +146,33 @@ class ReminderScheduler:
             await asyncio.to_thread(self._release, n)
         return sent
 
-    async def _post(self, bot: Bot, r: Recap) -> bool:
-        """Post a recap in the group. False if it should be tried again."""
-        if not await asyncio.to_thread(self._set_recap_at, r.meeting_id, utcnow()):
-            return True
-        # A plain link: Telegram rejects Mini App buttons in groups.
+    async def _announce(self, bot: Bot, m: Meeting) -> bool:
+        button = InlineKeyboardButton("Open session", url=session_link(bot.username, self._app_short_name, m.id))
+        text = start_text(m, utcnow(), self._group_url)
+        return await self._post(bot, m.id, Meeting.announced_at, text, button)
+
+    async def _post_recap(self, bot: Bot, r: Recap) -> bool:
         button = InlineKeyboardButton("Join the next one", url=app_link(bot.username, self._app_short_name))
+        return await self._post(bot, r.meeting_id, Meeting.recap_at, r.text, button)
+
+    async def _post(self, bot: Bot, meeting_id: int, column, text: str, button: InlineKeyboardButton) -> bool:
+        """Post in the group, once per session and `column`. False if it should be tried again.
+
+        The button has to be a plain link: Telegram rejects Mini App buttons in groups.
+        """
+        if not await asyncio.to_thread(self._mark, meeting_id, column, utcnow()):
+            return True
         sent = await self._deliver(
-            f"Recap of session {r.meeting_id}",
+            f"Group message ({column.key}) for session {meeting_id}",
             bot.send_message(
                 self._group_chat_id,
-                r.text,
+                text,
                 reply_markup=InlineKeyboardMarkup([[button]]),
                 link_preview_options=LinkPreviewOptions(is_disabled=True),
             ),
         )
         if not sent:
-            await asyncio.to_thread(self._set_recap_at, r.meeting_id, None)
+            await asyncio.to_thread(self._mark, meeting_id, column, None)
         return sent
 
     async def _send_week(self, bot: Bot, w: WeekMessage) -> bool:
@@ -246,6 +261,24 @@ class ReminderScheduler:
             return MAX_SLEEP_S
         return min(max((min(due) - utcnow()).total_seconds(), 0.0), MAX_SLEEP_S)
 
+    def _starting(self, now: datetime) -> list[Meeting]:
+        """Public sessions the group should hear about now. _next_delay wakes up for them with the reminders."""
+        with self._db() as db:
+            return list(
+                db.scalars(
+                    select(Meeting)
+                    .where(
+                        Meeting.visibility == Visibility.public,
+                        Meeting.cancelled_at.is_(None),
+                        Meeting.announced_at.is_(None),
+                        _host_not_announced_since(now - HOST_GAP),
+                        Meeting.starts_at > now - LATE_START,
+                        Meeting.starts_at <= now + LEAD,
+                    )
+                    .order_by(Meeting.starts_at)
+                )
+            )
+
     @staticmethod
     def _without_recap(now: datetime):
         return select(Meeting).where(
@@ -269,7 +302,7 @@ class ReminderScheduler:
             elif text := recap_text(m, unsaved):
                 recaps.append(Recap(m.id, text))
             else:
-                await asyncio.to_thread(self._set_recap_at, m.id, utcnow())  # nothing to post; don't look again
+                await asyncio.to_thread(self._mark, m.id, Meeting.recap_at, utcnow())  # nothing to post; don't look again
         return recaps, again
 
     def _recaps_due(self, now: datetime) -> list[int]:
@@ -284,13 +317,16 @@ class ReminderScheduler:
         with self._db() as db:
             return db.scalars(select(Meeting).where(Meeting.id == meeting_id).options(people)).one()
 
-    def _set_recap_at(self, meeting_id: int, at: datetime | None) -> bool:
-        """Claim the recap (True if it was free), or release it with None."""
-        change = update(Meeting).where(Meeting.id == meeting_id).values(recap_at=at)
+    def _mark(self, meeting_id: int, column, at: datetime | None) -> bool:
+        """Claim a group message (True if it was free and the session is still on), or release it with None."""
+        change = update(Meeting).where(Meeting.id == meeting_id).values({column: at})
         if at is not None:
-            change = change.where(Meeting.recap_at.is_(None))
+            change = change.where(column.is_(None), Meeting.cancelled_at.is_(None))
+            if column.key == Meeting.announced_at.key:
+                # Again here, for several sessions by one host in the same look.
+                change = change.where(_host_not_announced_since(at - HOST_GAP))
         with self._db() as db:
-            changed = db.execute(change)
+            changed = db.execute(change.execution_options(synchronize_session=False))
             db.commit()
             return changed.rowcount == 1
 
@@ -330,6 +366,12 @@ class ReminderScheduler:
         with self._db() as db:
             db.execute(update(Attendance).where(Attendance.id == n.attendance_id).values({_sent_column(n): None}))
             db.commit()
+
+
+def _host_not_announced_since(since: datetime):
+    # Cancelled sessions count too, or cancelling and creating again would get round it.
+    other = aliased(Meeting)
+    return ~exists().where(other.host_id == Meeting.host_id, other.announced_at > since).correlate(Meeting)
 
 
 def _sent_column(n: Notice):

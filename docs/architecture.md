@@ -76,7 +76,7 @@ backend/
     zones.py        heart-rate zone maths, no I/O
     consent.py      heart-rate consent rules
     reminders.py    Telegram messages: reminders 15 minutes before, and cancelled sessions
-    recap.py        text of the group's recap after a public session
+    recap.py        texts for the group: a session is about to start, and its recap
     weekly.py       your own weeks: streak, and the text of the Monday message
     links.py        links into Telegram
     sources.py      which channel brought people: src_<name> links and the report
@@ -194,9 +194,15 @@ The same loop tells people that a session was cancelled. Cancelling calls `wake(
 
 It sleeps instead of polling so that the Neon database can suspend when nobody uses it.
 
-### Group recap: `recap.py`
+### Messages in the group: `recap.py`
 
-10 minutes after a public session's planned end, the same loop posts a recap in the Telegram group, if `Z2_GROUP_CHAT_ID` is set. `Meeting.recap_at` is claimed before posting.
+Both need `Z2_GROUP_CHAT_ID`, and both are only about public sessions.
+
+**Start message.** 15 minutes before the start, together with the reminders, the loop tells the group that the session is about to start. Its **Open session** button is also the way back into the app from the voice chat. A session created later than that is announced at once, until 10 minutes after its start. `Meeting.announced_at` is claimed before posting. Anyone who can host a public session can trigger one, so each host gets at most one in two hours (`HOST_GAP`), cancelled sessions included; their other sessions are simply not announced. If the host cancels after the message, the group isn't told: **Open session** then says that it was cancelled.
+
+**Recap.**
+
+10 minutes after the planned end, the same loop posts a recap. `Meeting.recap_at` is claimed before posting.
 
 - It names people who took part for at least a minute, by first name. People who turned off `name_in_recap` are only counted.
 - It shows the group's total Zone 2 minutes, never one person's. If only one person was in Zone 2, the total is left out, because it would be theirs. With fewer than two people taking part, nothing is posted.
@@ -224,7 +230,7 @@ A separate process that polls Telegram. `/start` sends a welcome with a button t
 `App.tsx` decides what is on screen, in this order:
 
 1. Not signed in → `Login`
-2. Safety check not done, or the consent text changed → `Onboarding`
+2. Not confirmed as 18 or older, safety check not done, or the consent text changed → `Onboarding`
 3. Otherwise the current `View`: `list`, `create`, `profile`, `live` or `summary`
 
 There is no router: a screen changes by calling `setView` (passed down as `go`).
@@ -232,12 +238,12 @@ There is no router: a screen changes by calling `setView` (passed down as `go`).
 | Screen | What it does |
 |---|---|
 | `Login` | Telegram Login Widget, the email code (`EmailLogin`), and the dev login if enabled |
-| `Onboarding` | Six safety questions, then the heart-rate choice. Answers stay on the device; only the outcome is sent |
+| `Onboarding` | Confirming you're 18 or older, six safety questions, then the heart-rate choice. Answers stay on the device; only the outcome is sent |
 | `MeetingList` | Upcoming sessions and your own; join or open one |
 | `MeetingForm` | Host a session; shows invite links for a private one |
-| `LiveMeeting` | Your zone, the talk test, the voice-chat button, and everyone else's zone. Before the start, guests can leave and the host can cancel (`ExitSession`) |
+| `LiveMeeting` | Your zone, the talk test, the voice-chat button with how to come back, everyone else's zone, and `InviteButton` (Telegram's own menu around the app differs between iPhone and Android, so don't rely on it). Before the start, guests can leave and the host can cancel (`ExitSession`) |
 | `Summary` | Your Zone 2 minutes and the group's total |
-| `Profile` | Zones, heart-rate consent, retaking the safety check, and signing out in a browser |
+| `Profile` | Zones, heart-rate consent, retaking the safety check, the bot's chat, and signing out in a browser |
 
 Three helpers do the difficult parts:
 
@@ -283,7 +289,7 @@ One `User` hosts many `Meeting`s. An `Attendance` links one user to one meeting,
 |---|---|
 | **User** | Identity: `telegram_id`, `email`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Messages: `name_in_recap`, `weekly_message`, `week_told_at`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`, `adult_confirmed_at`<br/>`source` (from the link at first sign-in), `created_at` |
 | **LoginCode** | `email`, `code_hash`, `tries`, `used_at`, `created_at` |
-| **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `cancelled_at`, `recap_at`, `created_at` |
+| **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `cancelled_at`, `announced_at`, `recap_at`, `created_at` |
 | **Attendance** | `meeting_id`, `user_id`, `joined_at`, `left_at`, `reminded_at`, `cancel_told_at`, `samples` (heart-rate readings counted), `avg_hr`, `tracked_seconds`, `zone2_seconds` |
 
 All times are stored as UTC without a time zone (`db.utcnow()`), because SQLite drops it. The API sends them with a `Z`, and the web app shows local time.
@@ -358,7 +364,7 @@ The server closes the socket with **4401** (not signed in), **4403** (hasn't joi
 | `test_email_login.py` | Sign-in codes, their limits, and the email service's errors |
 | `test_zones.py` | Zone maths |
 | `test_reminders.py` | Who is reminded or told of a cancellation, retries, sleeping and waking |
-| `test_recap.py` | What the group recap says, when it is posted, and its privacy |
+| `test_recap.py` | The group's start message and recap: what they say, when they are posted, and privacy |
 | `test_weekly.py` | Streaks, and who gets the Monday message and when |
 | `test_sources.py` | `src_` links and the report |
 | `test_bot.py` | Bot replies and buttons |
