@@ -6,6 +6,7 @@ can write those, and this ends up on our own website.
 
 import time
 from collections import Counter
+from collections.abc import Callable
 from datetime import timedelta
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -19,22 +20,43 @@ from app.schemas import UpcomingSession
 router = APIRouter(prefix="/public", tags=["public"])
 
 AHEAD = timedelta(days=14)
-# So that one member can't fill the website.
-MAX_PER_HOST = 6
-MAX_SESSIONS = 12
-# Visitors share one answer for this long, which also lets the database sleep.
-CACHE_S = 60
+# So that a few members can't fill the website. Two sessions a week are at most five in AHEAD.
+MAX_PER_HOST = 5
+MAX_SESSIONS = 30
+# Visitors share one answer until a session or a sign-up changes, or for this long. Well over the five idle minutes
+# after which the database goes to sleep, so visitors alone don't keep it awake.
+CACHE_S = 30 * 60
+BROWSER_CACHE_S = 60
+
+
+class UpcomingCache:
+    def __init__(self) -> None:
+        self._sessions: list[UpcomingSession] | None = None
+        self._loaded_at = 0.0
+        self._changes = 0
+
+    def clear(self) -> None:
+        """Call after committing a change to a session or its sign-ups."""
+        self._changes += 1
+        self._sessions = None
+
+    def get(self, load: Callable[[], list[UpcomingSession]]) -> list[UpcomingSession]:
+        sessions = self._sessions
+        if sessions is None or time.monotonic() - self._loaded_at >= CACHE_S:
+            changes = self._changes
+            sessions = load()
+            if changes == self._changes:  # otherwise this may already be out of date: don't keep it
+                self._loaded_at = time.monotonic()
+                self._sessions = sessions
+        return sessions
 
 
 @router.get("/sessions", response_model=list[UpcomingSession])
 def upcoming_sessions(request: Request, response: Response, db: Session = Depends(get_db)):
     # Any website may read this. The other routes stay limited to Z2_CORS_ORIGINS.
     response.headers["Access-Control-Allow-Origin"] = "*"
-    response.headers["Cache-Control"] = f"public, max-age={CACHE_S}"
-    cached_at, sessions = getattr(request.app.state, "upcoming_sessions", (None, []))
-    if cached_at is None or time.monotonic() - cached_at >= CACHE_S:
-        sessions = _load(db)
-        request.app.state.upcoming_sessions = (time.monotonic(), sessions)
+    response.headers["Cache-Control"] = f"public, max-age={BROWSER_CACHE_S}"
+    sessions = request.app.state.upcoming.get(lambda: _load(db))
     now = utcnow()
     return [s for s in sessions if s.starts_at + timedelta(minutes=s.duration_min) > now]
 

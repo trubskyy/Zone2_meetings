@@ -114,6 +114,7 @@ def create_meeting(
     m.attendances.append(Attendance(user_id=user.id))
     db.add(m)
     db.commit()
+    request.app.state.upcoming.clear()
     # This endpoint runs in a worker thread; the scheduler belongs to the event loop.
     from_thread.run_sync(request.app.state.reminders.wake)
     return meeting_out(load_meeting(db, m.id), user)
@@ -133,7 +134,13 @@ def get_meeting(
 
 
 @router.post("/{meeting_id}/join", response_model=MeetingOut)
-def join_meeting(meeting_id: int, body: JoinIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def join_meeting(
+    meeting_id: int,
+    body: JoinIn,
+    request: Request,
+    user: User = Depends(current_user),
+    db: Session = Depends(get_db),
+):
     m = load_meeting(db, meeting_id)
     if not _can_see(m, user, body.invite_code):
         raise HTTPException(status.HTTP_404_NOT_FOUND, "meeting not found")
@@ -147,12 +154,15 @@ def join_meeting(meeting_id: int, body: JoinIn, user: User = Depends(current_use
             db.commit()
         except IntegrityError:
             db.rollback()  # a double tap: they have just joined
+        request.app.state.upcoming.clear()
         db.expire_all()
     return meeting_out(load_meeting(db, meeting_id), user)
 
 
 @router.post("/{meeting_id}/leave", status_code=status.HTTP_204_NO_CONTENT)
-def leave_meeting(meeting_id: int, user: User = Depends(current_user), db: Session = Depends(get_db)):
+def leave_meeting(
+    meeting_id: int, request: Request, user: User = Depends(current_user), db: Session = Depends(get_db)
+):
     att = db.scalar(select(Attendance).where(Attendance.meeting_id == meeting_id, Attendance.user_id == user.id))
     if att is None:
         return
@@ -162,6 +172,7 @@ def leave_meeting(meeting_id: int, user: User = Depends(current_user), db: Sessi
     else:
         att.left_at = utcnow()
     db.commit()
+    request.app.state.upcoming.clear()
 
 
 @router.post("/{meeting_id}/cancel", response_model=MeetingOut)
@@ -178,6 +189,7 @@ def cancel_meeting(
             raise HTTPException(status.HTTP_409_CONFLICT, "This session has already started.")
         m.cancelled_at = utcnow()
         db.commit()
+        request.app.state.upcoming.clear()
         # Tells everyone who joined on Telegram (app/reminders.py), and whoever is in the live room already.
         from_thread.run_sync(request.app.state.reminders.wake)
         from_thread.run(request.app.state.hub.announce_cancelled, m.id)

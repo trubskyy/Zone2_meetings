@@ -315,7 +315,7 @@ Everything is under `/api`. All routes need the token except sign-in, `/health`,
 | `POST /meetings/{id}/cancel` | Cancel your own session before it starts |
 | `GET /meetings/{id}/summary` | Your own minutes, who joined, and the group's total (null if it would be one other person's) |
 | `WS /meetings/{id}/live?token=` | Live room, see below |
-| `GET /public/sessions` | For rozomove.com: theme, time and number of sign-ups of public sessions in the next 14 days. No names and nothing a member wrote; at most 6 per host; the same answer for everyone for a minute |
+| `GET /public/sessions` | For rozomove.com: theme, time and number of sign-ups of public sessions in the next 14 days. No names and nothing a member wrote; at most 5 per host; kept in memory until a session or a sign-up changes, or for 30 minutes, so visitors don't keep the database awake |
 | `GET /health`, `GET /config` | Health check; whether a community group, its recap and email sign-in are set up |
 
 ## Live protocol
