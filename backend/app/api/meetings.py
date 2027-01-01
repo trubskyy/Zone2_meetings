@@ -23,6 +23,7 @@ def meeting_out(m: Meeting, viewer: User) -> MeetingOut:
         id=m.id,
         title=m.title,
         topic=m.topic,
+        category=m.category,
         host=UserPublic.model_validate(m.host),
         starts_at=m.starts_at,
         duration_min=m.duration_min,
@@ -101,6 +102,7 @@ def create_meeting(
     m = Meeting(
         title=body.title,
         topic=body.topic,
+        category=body.category,
         host_id=user.id,
         starts_at=body.starts_at,
         duration_min=body.duration_min,

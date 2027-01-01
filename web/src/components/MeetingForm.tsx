@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../api'
 import { allowReminders, inviteLinks } from '../telegram'
-import type { Activity, Meeting, User, Visibility } from '../types'
+import type { Activity, Category, Meeting, User, Visibility } from '../types'
 import type { View } from '../App'
-import { ACTIVITY_LABEL } from '../zones'
+import { ACTIVITY_LABEL, CATEGORY_LABEL } from '../zones'
 
 const VISIBILITY_LABEL: Record<Visibility, string> = { public: 'Anyone', private: 'Invite link only' }
 
@@ -46,6 +46,7 @@ function defaultStart(): string {
 
 export default function MeetingForm({ go, me }: { go: (v: View) => void; me: User }) {
   const [title, setTitle] = useState('')
+  const [category, setCategory] = useState<Category | null>(null)
   const [topic, setTopic] = useState('')
   const [start, setStart] = useState(defaultStart)
   const [duration, setDuration] = useState(45)
@@ -76,6 +77,7 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
       const m = await api.createMeeting({
         title: title.trim(),
         topic: topic.trim(),
+        category,
         starts_at: new Date(start).toISOString(),
         duration_min: duration,
         activity,
@@ -113,10 +115,19 @@ export default function MeetingForm({ go, me }: { go: (v: View) => void; me: Use
         Session name
         <input value={title} onChange={(e) => setTitle(e.target.value)} required maxLength={140} placeholder="Founders ride" />
       </label>
+      <fieldset>
+        <legend>Topic</legend>
+        <div className="choices">
+          {([[null, 'Any topic'], ...Object.entries(CATEGORY_LABEL)] as [Category | null, string][]).map(([k, v]) => (
+            <button key={v} type="button" className={category === k ? 'active' : ''} aria-pressed={category === k}
+              onClick={() => setCategory(k)}>{v}</button>
+          ))}
+        </div>
+      </fieldset>
       <label>
-        Topic (optional)
+        What you'll talk about (optional)
         <textarea value={topic} onChange={(e) => setTopic(e.target.value)} maxLength={2000} rows={3}
-          placeholder="What will you talk about? Add 2–3 prompt questions." />
+          placeholder="Add 2–3 questions to get people talking." />
       </label>
       <div className="grid-time">
         <label>

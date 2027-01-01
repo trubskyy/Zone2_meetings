@@ -239,7 +239,7 @@ There is no router: a screen changes by calling `setView` (passed down as `go`).
 |---|---|
 | `Login` | Telegram Login Widget, the email code (`EmailLogin`), and the dev login if enabled |
 | `Onboarding` | Confirming you're 18 or older, six safety questions, then the heart-rate choice. Answers stay on the device; only the outcome is sent |
-| `MeetingList` | Upcoming sessions and your own; join or open one |
+| `MeetingList` | Upcoming sessions and your own; filter by topic, join or open one |
 | `MeetingForm` | Host a session; shows invite links for a private one |
 | `LiveMeeting` | Your zone, the talk test, the voice-chat button with how to come back, everyone else's zone, and `InviteButton` (Telegram's own menu around the app differs between iPhone and Android, so don't rely on it). Before the start, guests can leave and the host can cancel (`ExitSession`) |
 | `Summary` | Your Zone 2 minutes and the group's total |
@@ -289,7 +289,7 @@ One `User` hosts many `Meeting`s. An `Attendance` links one user to one meeting,
 |---|---|
 | **User** | Identity: `telegram_id`, `email`, `display_name`, `username`, `photo_url`<br/>Zones: `birth_year`, `resting_hr`, `max_hr`, `zone2_low`, `zone2_high`, `share_bpm`<br/>Messages: `name_in_recap`, `weekly_message`, `week_told_at`<br/>Safety and consent: `safety_check_at`, `easy_mode`, `hr_consent_at`, `hr_consent_version`, `outdoor_notice_at`, `adult_confirmed_at`<br/>`source` (from the link at first sign-in), `created_at` |
 | **LoginCode** | `email`, `code_hash`, `tries`, `used_at`, `created_at` |
-| **Meeting** | `title`, `topic`, `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `cancelled_at`, `announced_at`, `recap_at`, `created_at` |
+| **Meeting** | `title`, `topic` (the host's own words), `category` (`fitness`, `triathlon`, `nutrition`, `politics`, `ai`, or null for any topic; to add one, change `Category` in `models.py` and `types.ts` and `CATEGORY_LABEL` in `zones.ts`), `host_id`, `starts_at`, `duration_min`, `activity` (`bike`, `treadmill`, `walk`, `run`, `any`), `visibility` (`public`, `private`), `invite_code` (private only), `voice_link`, `cancelled_at`, `announced_at`, `recap_at`, `created_at` |
 | **Attendance** | `meeting_id`, `user_id`, `joined_at`, `left_at`, `reminded_at`, `cancel_told_at`, `samples` (heart-rate readings counted), `avg_hr`, `tracked_seconds`, `zone2_seconds` |
 
 All times are stored as UTC without a time zone (`db.utcnow()`), because SQLite drops it. The API sends them with a `Z`, and the web app shows local time.

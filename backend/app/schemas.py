@@ -6,7 +6,7 @@ from pydantic import AfterValidator, BaseModel, BeforeValidator, ConfigDict, Fie
 
 from app.db import utcnow
 from app.login_codes import normalize_email
-from app.models import MAX_DURATION_MIN, Activity, Visibility
+from app.models import MAX_DURATION_MIN, Activity, Category, Visibility
 
 
 def _to_naive_utc(d: datetime) -> datetime:
@@ -182,6 +182,7 @@ def _fits_column(url: HttpUrl) -> HttpUrl:
 class MeetingCreate(BaseModel):
     title: str = Field(min_length=1, max_length=140)
     topic: str = Field("", max_length=2000)
+    category: Category | None = None
     starts_at: UtcDatetime
     duration_min: int = Field(45, ge=10, le=MAX_DURATION_MIN)
     activity: Activity = Activity.any
@@ -196,6 +197,7 @@ class MeetingOut(BaseModel):
     id: int
     title: str
     topic: str
+    category: Category | None = None
     host: UserPublic
     starts_at: UtcDatetime
     duration_min: int

@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
 import { api } from '../api'
 import { allowReminders, haptic } from '../telegram'
-import type { Meeting, Progress } from '../types'
+import type { Category, Meeting, Progress } from '../types'
 import type { View } from '../App'
-import { ACTIVITY_LABEL } from '../zones'
+import { ACTIVITY_LABEL, CATEGORY_LABEL } from '../zones'
 import ZoneBars from './ZoneBars'
 
 const dayFmt = new Intl.DateTimeFormat(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
@@ -51,6 +51,7 @@ function Streak({ p }: { p: Progress }) {
 export default function MeetingList({ go }: { go: (v: View) => void }) {
   const [mine, setMine] = useState(false)
   const [meetings, setMeetings] = useState<Meeting[] | null>(null)
+  const [picked, setPicked] = useState<Category | null>(null)
   const [progress, setProgress] = useState<Progress | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -62,6 +63,12 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
     setMeetings(null)
     api.meetings(mine).then(setMeetings, (e: Error) => setError(e.message))
   }, [mine])
+
+  // Only topics that have a session, and no filter when there's nothing to choose between.
+  const topics = (Object.keys(CATEGORY_LABEL) as Category[]).filter((c) => meetings?.some((m) => m.category === c))
+  const canFilter = topics.length > 1 || (topics.length === 1 && !!meetings?.some((m) => !m.category))
+  const topic = canFilter && picked && topics.includes(picked) ? picked : null
+  const shown = topic ? meetings?.filter((m) => m.category === topic) : meetings
 
   const join = async (m: Meeting) => {
     haptic()
@@ -106,7 +113,16 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
         </div>
       )}
 
-      {meetings?.map((m) => {
+      {canFilter && (
+        <div className="choices" role="group" aria-label="Topic">
+          {[null, ...topics].map((c) => (
+            <button key={c ?? 'all'} className={topic === c ? 'active' : ''} aria-pressed={topic === c}
+              onClick={() => setPicked(c)}>{c ? CATEGORY_LABEL[c] : 'All topics'}</button>
+          ))}
+        </div>
+      )}
+
+      {shown?.map((m) => {
         const live = !m.cancelled && isLiveNow(m)
         return (
           <article key={m.id} className={`card session ${live ? 'now' : ''}`}>
@@ -119,6 +135,7 @@ export default function MeetingList({ go }: { go: (v: View) => void }) {
               </span>
             </div>
             <div className="stack-sm">
+              {m.category && <span className="kicker">{CATEGORY_LABEL[m.category]}</span>}
               <h3>{m.title}</h3>
               {m.topic && <p>{m.topic}</p>}
               <p className="muted small">{ACTIVITY_LABEL[m.activity]} · {m.duration_min} min · {voiceLabel(m.voice_link)}</p>

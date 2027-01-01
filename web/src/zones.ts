@@ -1,4 +1,4 @@
-import type { Activity, Effort } from './types'
+import type { Activity, Category, Effort } from './types'
 
 export const ZONE_LABEL: Record<number, string> = {
   1: 'Easy',
@@ -23,6 +23,14 @@ export const EFFORTS: { level: Effort; label: string; hint: string }[] = [
   { level: 'short_sentences', label: 'Short phrases', hint: 'Talking takes effort' },
   { level: 'breathless', label: 'Breathless', hint: "Can't really talk" },
 ]
+
+export const CATEGORY_LABEL: Record<Category, string> = {
+  fitness: 'General fitness',
+  triathlon: 'Triathlon',
+  nutrition: 'Nutrition',
+  politics: 'Politics',
+  ai: 'AI',
+}
 
 export const ACTIVITY_LABEL: Record<Activity, string> = {
   bike: '🚴 Bike',
